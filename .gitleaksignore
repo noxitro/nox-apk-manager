@@ -1,0 +1,4 @@
+# gitleaks の誤検知を 1 件ずつ外す(ルールは緩めない)。
+# ServiceAccountAuthTest は鍵をテストの中で KeyPairGenerator で作り、PEM の見出しを文字列で付けているだけ。
+# リポジトリに本物の秘密鍵は入っていない。
+48b71dc6896a42f61684e94256d2141521252bad:app/src/test/java/com/noxitro/apkmanager/auth/ServiceAccountAuthTest.kt:private-key:34
