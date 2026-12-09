@@ -1,4 +1,4 @@
-<#
+﻿<#
   .SYNOPSIS
   builds/ 配下の全プロジェクトを走査して meta.json を作り直す。
 
