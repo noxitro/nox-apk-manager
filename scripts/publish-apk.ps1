@@ -1,4 +1,4 @@
-<#
+﻿<#
   .SYNOPSIS
   ビルド済み APK を Google Drive の配布フォルダへ置き、meta.json を更新する。
 

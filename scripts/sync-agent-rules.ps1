@@ -1,4 +1,4 @@
-#Requires -Version 7
+﻿#Requires -Version 7
 <#
   .SYNOPSIS
   配布の決まり(agent-rules/distribution.md)を、各アプリの AGENTS.md の目印の間へ写し直す。
