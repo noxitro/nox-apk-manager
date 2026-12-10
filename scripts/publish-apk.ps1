@@ -1,11 +1,11 @@
-<#
+﻿<#
   .SYNOPSIS
   ビルド済み APK を Google Drive の配布フォルダへ置き、meta.json を更新する。
 
   .DESCRIPTION
   各プロジェクトの README に書いてあった手打ちの copy コマンドの置き換え。
-  - 配布先は G:\マイドライブ\builds\<Project>\<Project>-<versionName>-<variant>.apk
-    (ドライブレターは環境変数 NOX_BUILDS_ROOT で差し替えられる)
+  - 配布先は $env:NOX_BUILDS_ROOT\<Project>\<Project>-<versionName>-<variant>.apk
+    (NOX_BUILDS_ROOT が無ければ止まる。古い G: へは黙って置かない)
   - versionName / variant は APK 自身から読む(引数で嘘を書けない)
   - ビルド出力先を Drive に直接向けない(Drive Desktop の同期と Gradle の書き込みが競合する)
   - 同名の APK が既にあれば上書きする(同じ versionName の再ビルド)
@@ -24,7 +24,7 @@ param(
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "apk-meta.ps1")
 
-$root = if ($env:NOX_BUILDS_ROOT) { $env:NOX_BUILDS_ROOT } else { "G:\マイドライブ\builds" }
+$root = if ($env:NOX_BUILDS_ROOT) { $env:NOX_BUILDS_ROOT } else { throw "環境変数 NOX_BUILDS_ROOT が無い(配布ルート。例: H:\マイドライブ\builds)。配布しない環境なら置かずに終える" }
 if (-not (Test-Path $root)) { throw "配布ルートが無い(Google Drive Desktop は起動している?): $root" }
 
 if (-not (Test-Path $Apk)) { throw "APK が無い: $Apk" }
