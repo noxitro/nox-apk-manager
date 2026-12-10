@@ -22,7 +22,7 @@ APK には鍵も配布先の情報も入っていないので、鍵を入れる�
 ビルドしたら各プロジェクトから:
 
 ```powershell
-E:\dev\github.com\noxitro\nox-apk-manager\scripts\publish-apk.ps1 -Project <project> -Apk app\build\outputs\apk\release\app-release.apk
+..\nox-apk-manager\scripts\publish-apk.ps1 -Project <project> -Apk app\build\outputs\apk\release\app-release.apk
 ```
 
 - 版・variant・package 名は APK 自身から `aapt2` で読む(引数で嘘を書けない)。

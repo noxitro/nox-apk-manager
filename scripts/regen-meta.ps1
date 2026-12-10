@@ -1,4 +1,4 @@
-<#
+﻿<#
   .SYNOPSIS
   builds/ 配下の全プロジェクトを走査して meta.json を作り直す。
 
@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "apk-meta.ps1")
 
-if (-not $Root) { $Root = if ($env:NOX_BUILDS_ROOT) { $env:NOX_BUILDS_ROOT } else { "G:\マイドライブ\builds" } }
+if (-not $Root) { $Root = if ($env:NOX_BUILDS_ROOT) { $env:NOX_BUILDS_ROOT } else { throw "環境変数 NOX_BUILDS_ROOT が無い(配布ルート。例: H:\マイドライブ\builds)。配布しない環境なら置かずに終える" } }
 if (-not (Test-Path $Root)) { throw "配布ルートが無い: $Root" }
 
 foreach ($dir in Get-ChildItem -Path $Root -Directory | Sort-Object Name) {
