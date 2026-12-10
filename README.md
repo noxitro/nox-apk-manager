@@ -14,7 +14,7 @@ APK には鍵も配布先の情報も入っていないので、鍵を入れる�
 
 ```
 %NOX_BUILDS_ROOT%\<project>\                     … Drive for Desktop の「マイドライブ\builds」。ドライブ文字はアカウントごとに違うので環境変数で持つ
-  <project>-<versionName>-<debug|release>.apk   … 版ごとに残す(古い版も入れ直せる)
+  <project>-<versionName>-<debug|release>.apk   … variant ごとに最新ビルドだけ残す(Drive の容量節約)
   meta.json                                      … package 名・版・variant・sha256・説明。publish-apk.ps1(CI では publish-apk ワークフロー)が書く
   icon.png                                       … 任意。未インストールの行に出す
 ```
@@ -29,6 +29,8 @@ APK には鍵も配布先の情報も入っていないので、鍵を入れる�
 - Gradle の出力先を Drive の同期フォルダに直接向けない(Drive Desktop の同期と競合する)。完成品だけコピーする。
 - `meta.json` が無い古いフォルダは、ファイル名 `<name>-<version>-<variant>.apk` から版を推定して一覧に出す。
   package 名は分からないので端末と突き合わせられず「状態不明」。一度導入すると次回から比較できる。
+- 置くたびに、同じ variant の古い版は消える(Drive のゴミ箱へ。容量はゴミ箱を空にすると戻る)。残したいときは `-KeepOld`。
+- 溜まった古い版をまとめて消す: `scripts\prune-apks.ps1`(`-DryRun` で対象の表示だけ)。
 - 全フォルダの `meta.json` を作り直す: `scripts\regen-meta.ps1`。
 
 ## 配布の規約(GitHub Actions)
@@ -105,7 +107,7 @@ app/src/main/java/com/noxitro/apkmanager/
   ui/HomeViewModel.kt       … 同期・インストール・一括更新の進行
   ui/HomeScreen.kt          … ヒーロー帯 / チップ / 「更新あり N 件」の板 / 導入済み・未導入
   ui/AppRow.kt, AppDetailSheet.kt, SettingsScreen.kt
-scripts/                    … setup-gcp.ps1 / setup-device.ps1(初期設定)、publish-apk.ps1 / regen-meta.ps1 / apk-meta.ps1(PC 側の配布)、set-ci-secrets.ps1(CI の Secrets)
+scripts/                    … setup-gcp.ps1 / setup-device.ps1(初期設定)、publish-apk.ps1 / prune-apks.ps1 / regen-meta.ps1 / apk-meta.ps1(PC 側の配布)、set-ci-secrets.ps1(CI の Secrets)
 .github/actions/publish-apk … CI から builds/ に置く Action。.github/workflows/publish-apk.yml から使う
 ```
 

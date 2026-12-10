@@ -9,6 +9,7 @@ nox-apk-manager の scripts/publish-apk.ps1 と同じ規約で置く:
 
 publish-apk.ps1 はフォルダの APK を全部読み直して meta.json を作るが、CI では古い APK を
 ダウンロードしたくないので、Drive にある meta.json に新しい版を足して書き直す。
+Drive の容量節約のため、同じ variant の古い版は meta.json から落として Drive のゴミ箱へ移す(--keep-old で残す)。
 Drive へのアクセスは rclone(リモートの場所は --remote か環境変数 NOX_DRIVE_BUILDS)。
 """
 
@@ -122,14 +123,22 @@ def iso(timestamp: float | None = None) -> str:
 
 
 def build_meta(project: str, info: dict, entry: dict, existing: dict | None, remote_files: set[str],
-               description: str | None) -> dict:
-    """既存の meta.json に新しいビルドを足す。Drive から消えたファイルの行は落とす。"""
+               description: str | None, keep_old: bool = False) -> tuple[dict, list[str]]:
+    """既存の meta.json に新しいビルドを足す。Drive から消えたファイルの行は落とす。
+
+    keep_old でなければ、同じ variant の古い版も落とし、そのファイル名を 2 つめの戻り値で返す(呼び出し側が消す)。
+    """
     old_builds = (existing or {}).get("builds") or []
     builds = [b for b in old_builds if b.get("file") in remote_files and b.get("file") != entry["file"]]
+    stale = [] if keep_old else [
+        b["file"] for b in builds
+        if b.get("variant") == entry["variant"] and int(b.get("versionCode") or 0) <= entry["versionCode"]
+    ]
+    builds = [b for b in builds if b["file"] not in stale]
     builds.append(entry)
     builds.sort(key=lambda b: b["file"].lower())
 
-    known = {b["file"] for b in builds}
+    known = {b["file"] for b in builds} | set(stale)
     for name in sorted(remote_files):
         if name.lower().endswith(".apk") and name not in known:
             # manager はファイル名から版を推定して一覧に出すので、ここでは載せないだけにする
@@ -143,7 +152,7 @@ def build_meta(project: str, info: dict, entry: dict, existing: dict | None, rem
         "description": description if description else (existing or {}).get("description") or "",
         "builds": builds,
         "updatedAt": iso(),
-    }
+    }, stale
 
 
 def existing_file(value: str | None, what: str) -> Path | None:
@@ -173,6 +182,7 @@ def main() -> int:
     parser.add_argument("--remote", default=os.environ.get("NOX_DRIVE_BUILDS", "gdrive:builds"),
                         help="rclone で見た builds/ の場所(既定: gdrive:builds)")
     parser.add_argument("--force", action="store_true", help="同じ versionCode の版が Drive にあっても置き直す")
+    parser.add_argument("--keep-old", action="store_true", help="同じ variant の古い版を消さずに残す")
     parser.add_argument("--dry-run", action="store_true", help="meta.json を表示するだけで Drive には書かない")
     args = parser.parse_args()
 
@@ -232,11 +242,13 @@ def main() -> int:
     }
     # Windows で書いたファイルの BOM は落とす
     description = description_file.read_text(encoding="utf-8-sig").strip() if description_file else None
-    meta = build_meta(project, info, entry, existing, remote_files | {dest_name}, description)
+    meta, stale = build_meta(project, info, entry, existing, remote_files | {dest_name}, description, args.keep_old)
     meta_text = json.dumps(meta, ensure_ascii=False, indent=2) + "\n"
 
     if args.dry_run:
         print(meta_text)
+        for name in stale:
+            print(f"would remove: {remote_dir}/{name}")
         return 0
 
     # APK を先に置く(meta.json が無いファイルを指さないように)
@@ -247,6 +259,12 @@ def main() -> int:
         rclone("copyto", str(meta_path), f"{remote_dir}/meta.json")
     if icon:
         rclone("copyto", "--checksum", str(icon), f"{remote_dir}/icon.png")
+    # meta.json が指さなくなってから消す。Drive ではゴミ箱に入る(rclone の drive は既定で use_trash)
+    for name in stale:
+        if rclone("deletefile", f"{remote_dir}/{name}", check=False).returncode == 0:
+            print(f"removed: {remote_dir}/{name}")
+        else:
+            print(f"::warning::古い版を消せなかった(meta.json には載せていない): {remote_dir}/{name}")
 
     print(f"placed: {remote_dir}/{dest_name} ({info['packageName']} v{info['versionName']} code {info['versionCode']})")
     summary([
@@ -254,6 +272,7 @@ def main() -> int:
         "",
         f"- `{remote_dir}/{dest_name}`({entry['size'] / 1_000_000:.1f} MB)",
         f"- sha256 `{entry['sha256']}`",
+        f"- 古い版 {len(stale)} 件をゴミ箱へ移した" if stale else "- 古い版は無かった",
         f"- 署名 SHA-256 `{signer}`",
         "- nox-apk-manager を開くと更新として出る",
     ])

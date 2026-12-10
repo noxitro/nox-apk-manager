@@ -9,6 +9,8 @@
   - versionName / variant は APK 自身から読む(引数で嘘を書けない)
   - ビルド出力先を Drive に直接向けない(Drive Desktop の同期と Gradle の書き込みが競合する)
   - 同名の APK が既にあれば上書きする(同じ versionName の再ビルド)
+  - Drive の容量節約のため、置いたあと同じ variant の古い版を消す(versionCode が最大のものだけ残す)。
+    残したいときは -KeepOld
 
   .EXAMPLE
   .\publish-apk.ps1 -Project photo-viewer -Apk ..\..\photo-viewer\app\build\outputs\apk\release\app-release.apk
@@ -18,7 +20,8 @@ param(
     [Parameter(Mandatory)][string]$Project,
     [Parameter(Mandatory)][string]$Apk,
     [string]$Description = $null,
-    [ValidateSet("", "debug", "release")][string]$Variant = ""
+    [ValidateSet("", "debug", "release")][string]$Variant = "",
+    [switch]$KeepOld
 )
 
 $ErrorActionPreference = "Stop"
@@ -44,5 +47,7 @@ $destPath = Join-Path $dest $destName
 
 Copy-Item -Path $apkItem.FullName -Destination $destPath -Force
 Write-Output "copied: $destPath ($($info.packageName) v$($info.versionName) code $($info.versionCode))"
+
+if (-not $KeepOld) { Remove-OlderApks -ProjectDir $dest }
 
 Write-ProjectMeta -ProjectDir $dest -Description $Description
