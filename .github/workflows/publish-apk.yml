@@ -55,6 +55,10 @@ on:
         description: 同じ versionCode の版が Drive にあっても置き直す
         type: boolean
         default: false
+      keep-old:
+        description: 同じ variant の古い版を消さずに残す(既定では最新だけ残し、古い版は Drive のゴミ箱へ)
+        type: boolean
+        default: false
     secrets:
       DEBUG_KEYSTORE_BASE64:
         description: PC の debug.keystore を Base64 にしたもの
@@ -215,3 +219,4 @@ jobs:
           drive-folder: ${{ inputs.drive-folder }}
           drive-token: ${{ secrets.RCLONE_DRIVE_TOKEN }}
           force: ${{ inputs.force }}
+          keep-old: ${{ inputs.keep-old }}

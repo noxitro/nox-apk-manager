@@ -1,4 +1,4 @@
-<#
+﻿<#
   APK から package 名 / versionName / versionCode / ラベル を読む共通関数。
   publish-apk.ps1 と regen-meta.ps1 から dot-source して使う。
 
@@ -54,6 +54,36 @@ function Get-Sha256([string]$Path) {
 function Get-VariantFromName([string]$FileName) {
     if ($FileName -match '-(debug|release)\.apk$') { return $Matches[1] }
     return $null
+}
+
+<#
+  .SYNOPSIS
+  1 つの配布フォルダで、variant ごとに versionCode が最大の APK だけを残し、ほかを消す。
+  Drive の容量を節約するため、配布フォルダには最新ビルドだけを置く運用にしている。
+  G: 上で消したファイルは Drive のゴミ箱に入る(空にするまで容量は戻らない)。
+  -DryRun なら消さずに対象を表示するだけ。
+#>
+function Remove-OlderApks([string]$ProjectDir, [switch]$DryRun) {
+    $apks = foreach ($apk in Get-ChildItem -Path $ProjectDir -Filter *.apk -File) {
+        $variant = Get-VariantFromName $apk.Name
+        if (-not $variant) { continue }  # 規約外の名前は版が分からないので触らない
+        [pscustomobject]@{ Item = $apk; Variant = $variant; Code = (Read-ApkBadging $apk.FullName).versionCode }
+    }
+    $targets = @(foreach ($group in $apks | Group-Object Variant) {
+        $sorted = @($group.Group | Sort-Object @{ e = { $_.Code }; Descending = $true }, @{ e = { $_.Item.LastWriteTime }; Descending = $true })
+        $sorted | Select-Object -Skip 1 | ForEach-Object { $_.Item.FullName }
+    })
+    if ($DryRun) { $targets | ForEach-Object { Write-Output "would remove: $_" }; return }
+
+    # Drive Desktop はまとめて消すと一部を黙って復元する(2026-10-01 実測で 2 割ほど)。消えたか確かめて消し直す
+    $pending = $targets
+    for ($try = 1; $pending -and $try -le 5; $try++) {
+        $pending | ForEach-Object { Remove-Item -LiteralPath $_ -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 10
+        $pending = @($pending | Where-Object { Test-Path -LiteralPath $_ })
+    }
+    $targets | Where-Object { $pending -notcontains $_ } | ForEach-Object { Write-Output "removed: $_" }
+    if ($pending) { Write-Warning "消せなかった(Drive が復元し続ける): $($pending -join ', ')" }
 }
 
 <#
