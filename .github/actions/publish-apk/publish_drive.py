@@ -260,11 +260,15 @@ def main() -> int:
     if icon:
         rclone("copyto", "--checksum", str(icon), f"{remote_dir}/icon.png")
     # meta.json が指さなくなってから消す。Drive ではゴミ箱に入る(rclone の drive は既定で use_trash)
+    removed, failed = [], []
     for name in stale:
         if rclone("deletefile", f"{remote_dir}/{name}", check=False).returncode == 0:
+            removed.append(name)
             print(f"removed: {remote_dir}/{name}")
         else:
-            print(f"::warning::古い版を消せなかった(meta.json には載せていない): {remote_dir}/{name}")
+            failed.append(name)
+            # meta.json からは外れたので、次の回でも自動では消えない。手で消すか PC の prune-apks.ps1 で片付ける
+            print(f"::warning::古い版を消せなかった(meta.json には載せていない。手で消す): {remote_dir}/{name}")
 
     print(f"placed: {remote_dir}/{dest_name} ({info['packageName']} v{info['versionName']} code {info['versionCode']})")
     summary([
@@ -272,7 +276,8 @@ def main() -> int:
         "",
         f"- `{remote_dir}/{dest_name}`({entry['size'] / 1_000_000:.1f} MB)",
         f"- sha256 `{entry['sha256']}`",
-        f"- 古い版 {len(stale)} 件をゴミ箱へ移した" if stale else "- 古い版は無かった",
+        (f"- 古い版 {len(removed)} 件をゴミ箱へ移した" if stale else "- 古い版は無かった")
+        + (f"(消せなかった {len(failed)} 件: {', '.join(failed)})" if failed else ""),
         f"- 署名 SHA-256 `{signer}`",
         "- nox-apk-manager を開くと更新として出る",
     ])
