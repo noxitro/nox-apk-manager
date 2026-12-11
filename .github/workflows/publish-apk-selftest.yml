@@ -2,6 +2,7 @@
 #
 # Drive の代わりにランナー上のフォルダに置き、次を確かめる。
 #   - APK・meta.json・icon.png が規約どおりに置かれる
+#   - 同じ variant の古い版は消える
 #   - 同じ versionCode の版は置き直さない(force なら置き直す)
 #   - 別の鍵で署名した APK は置かない
 # APK は Gradle を使わず、ランナーの Android SDK で小さなものを作る(1 分かからない)。
@@ -75,6 +76,18 @@ jobs:
             echo "TEST_ICON=$work/icon.png"
             echo "DRIVE=$RUNNER_TEMP/drive/builds"
           } >> "$GITHUB_ENV"
+
+      - name: 古い版を置いておく(置いたあとに消えるはず)
+        shell: python
+        run: |
+          import json, os, pathlib
+          folder = pathlib.Path(os.environ["DRIVE"]) / "selftest"
+          folder.mkdir(parents=True)
+          (folder / "selftest-1.0.0-release.apk").write_bytes(b"old")
+          (folder / "meta.json").write_text(json.dumps({
+              "schema": 1, "project": "selftest", "packageName": "com.noxitro.publishapk.selftest",
+              "builds": [{"file": "selftest-1.0.0-release.apk", "variant": "release", "versionName": "1.0.0", "versionCode": 1}],
+          }), encoding="utf-8")
 
       - name: 置く
         uses: ./.github/actions/publish-apk

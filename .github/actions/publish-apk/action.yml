@@ -32,6 +32,9 @@ inputs:
   force:
     description: 同じ versionCode の版が Drive にあっても置き直す
     default: "false"
+  keep-old:
+    description: 同じ variant の古い版を消さずに残す(既定では最新だけ残し、古い版は Drive のゴミ箱へ)
+    default: "false"
 
 runs:
   using: composite
@@ -66,6 +69,7 @@ runs:
         EXPECT_CERT: ${{ inputs.signing-cert-sha256 }}
         DRIVE_FOLDER: ${{ inputs.drive-folder }}
         FORCE: ${{ inputs.force }}
+        KEEP_OLD: ${{ inputs.keep-old }}
       run: |
         # 種類は drive。自己テスト(publish-apk-selftest.yml)だけ、ジョブの env で local にする
         export RCLONE_CONFIG_GDRIVE_TYPE="${RCLONE_CONFIG_GDRIVE_TYPE:-drive}"
@@ -78,4 +82,5 @@ runs:
         if [ -n "$ICON" ]; then args+=(--icon "$ICON"); fi
         if [ -n "$EXPECT_CERT" ]; then args+=(--expect-cert "$EXPECT_CERT"); fi
         if [ "$FORCE" = "true" ]; then args+=(--force); fi
+        if [ "$KEEP_OLD" = "true" ]; then args+=(--keep-old); fi
         python3 "$GITHUB_ACTION_PATH/publish_drive.py" "${args[@]}"
