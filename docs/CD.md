@@ -118,6 +118,7 @@ jobs:
 | `signing-cert-sha256` | なし | 端末の版の署名の SHA-256。Secrets の鍵がこれと違えば、置く前に止める |
 | `drive-folder` | `builds` | マイドライブから見た `builds/` の場所 |
 | `force` | `false` | 同じ versionCode の版が Drive にあっても置き直す |
+| `keep-old` | `false` | 同じ variant の古い版を消さずに残す |
 
 `signing-cert-sha256` は、リポジトリの Variables に `SIGNING_CERT_SHA256` として登録して `${{ vars.SIGNING_CERT_SHA256 }}` を渡すと楽。
 値は `keytool -list -v -keystore "$env:USERPROFILE\.android\debug.keystore" -storepass android` の SHA256。
@@ -157,7 +158,8 @@ jobs:
 
 - 置く前に、APK の署名が Secrets の鍵と一致するか、Drive の `meta.json` と同じ package か、versionCode が上がっているかを確かめる
 - PC の `publish-apk.ps1` はフォルダの APK を全部読み直して `meta.json` を作るが、CI では古い APK をダウンロードしないよう、Drive の `meta.json` に新しい版を足して書き直す
-- 過去の版の APK は消さない(manager から古い版も入れ直せる)
+- Drive の容量節約のため、置いたあと同じ variant の古い版を `meta.json` から外して Drive のゴミ箱へ移す(`keep-old: true` で残す)。
+  容量が戻るのはゴミ箱を空にしたとき(30 日で自動削除もされる)
 - Actions の実行時間は、公開リポジトリなら無料。非公開リポジトリでは無料枠(月 2,000 分、アカウント全体で共有)から引かれる
 
 ### トークン
