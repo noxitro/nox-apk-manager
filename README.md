@@ -15,7 +15,7 @@ APK には鍵も配布先の情報も入っていないので、鍵を入れる�
 ```
 %NOX_BUILDS_ROOT%\<project>\                     … Drive for Desktop の「マイドライブ\builds」。ドライブ文字はアカウントごとに違うので環境変数で持つ
   <project>-<versionName>-<debug|release>.apk   … variant ごとに最新ビルドだけ残す(Drive の容量節約)
-  meta.json                                      … package 名・版・variant・sha256・説明。publish-apk.ps1(CI では publish-apk ワークフロー)が書く
+  meta.json                                      … package 名・版・variant・sha256・説明・版ごとの紹介文。publish-apk.ps1(CI では publish-apk ワークフロー)が書く
   icon.png                                       … 任意。未インストールの行に出す
 ```
 
@@ -23,6 +23,14 @@ APK には鍵も配布先の情報も入っていないので、鍵を入れる�
 
 ```powershell
 ..\nox-apk-manager\scripts\publish-apk.ps1 -Project <project> -Apk app\build\outputs\apk\release\app-release.apk
+```
+
+- **`-Notes` に「この版で変わること」を利用者向けに 1〜2 文で書く**(CI では `notes-file`)。`meta.json` の `history` に版ごとに残り、
+  端末の一覧では更新のある行に説明の代わりに出て、詳細には「この更新で変わること」(入っている版より新しい分を全部)と「これまでの更新」が出る。
+  `history` は APK と別に持つので、古い版を消しても紹介文は残る。行に手で書いた `notes` も読み、次に置くときに `history` へ移す。
+
+```powershell
+..\nox-apk-manager\scripts\publish-apk.ps1 -Project <project> -Apk app\build\outputs\apk\release\app-release.apk -Notes "一覧を名前で絞り込めるようにした"
 ```
 
 - 版・variant・package 名は APK 自身から `aapt2` で読む(引数で嘘を書けない)。

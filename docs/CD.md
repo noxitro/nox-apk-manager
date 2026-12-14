@@ -112,6 +112,7 @@ jobs:
 | `apk` | (必須) | ビルドした APK のパス(リポジトリのルートから) |
 | `variant` | `release` | `release` か `debug` |
 | `description-file` | なし | 一覧に出す説明文(UTF-8 のテキスト)。省くと Drive にある説明を残す |
+| `notes-file` | なし | この版で変わること(利用者向けの 1〜2 文、UTF-8)。`meta.json` の `history` に版ごとに残り、端末の一覧と詳細に出る。同じ文のまま次の版を置くと、その版の文としても残る(まとめて 1 つに出す)。版を上げるたびに書き換える |
 | `icon` | なし | 一覧に出すアイコン(512px くらいの PNG。角丸に切り抜いて出す) |
 | `sdk-packages` | なし | ビルドの前に入れる Android SDK のパッケージ(例 `platforms;android-37.2`) |
 | `java-version` | `21` | ビルドに使う JDK |

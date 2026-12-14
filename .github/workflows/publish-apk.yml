@@ -31,6 +31,10 @@ on:
         description: 一覧に出す説明文のファイル(任意)
         type: string
         default: ""
+      notes-file:
+        description: この版で変わること(利用者向けの短い文)のファイル(任意)。meta.json の history に版ごとに残る
+        type: string
+        default: ""
       icon:
         description: 一覧に出すアイコンの PNG(任意)
         type: string
@@ -214,6 +218,7 @@ jobs:
           apk: ${{ runner.temp }}/publish/app.apk
           variant: ${{ inputs.variant }}
           description-file: ${{ inputs.description-file }}
+          notes-file: ${{ inputs.notes-file }}
           icon: ${{ inputs.icon }}
           signing-cert-sha256: ${{ needs.build.outputs.signing-cert }}
           drive-folder: ${{ inputs.drive-folder }}

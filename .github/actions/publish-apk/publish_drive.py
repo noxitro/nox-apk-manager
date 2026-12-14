@@ -4,7 +4,7 @@
 nox-apk-manager の scripts/publish-apk.ps1 と同じ規約で置く:
 
     builds/<project>/<project>-<versionName>-<variant>.apk
-    builds/<project>/meta.json   … package 名・版・variant・sha256・説明
+    builds/<project>/meta.json   … package 名・版・variant・sha256・説明・版ごとの紹介文(history)
     builds/<project>/icon.png    … 任意。未インストールの行に出す
 
 publish-apk.ps1 はフォルダの APK を全部読み直して meta.json を作るが、CI では古い APK を
@@ -122,9 +122,38 @@ def iso(timestamp: float | None = None) -> str:
     return when.isoformat()
 
 
+def build_history(existing: dict | None, entry: dict, notes: str | None) -> list[dict]:
+    """版ごとの紹介文。APK と別に持ち、APK が消えても落とさない(publish-apk.ps1 の Write-ProjectMeta と同じ規則)。
+
+    既存の history を正とし、そこに無い版は各行に手で書いてあった notes から移す。
+    notes があれば、置く版の紹介文として足す(同じ版があれば置き換える)。新しい順に並べる。
+    """
+    history: dict[int, dict] = {}
+    for h in (existing or {}).get("history") or []:
+        if h.get("notes") and int(h.get("versionCode") or 0) not in history:
+            history[int(h["versionCode"])] = h
+    for b in (existing or {}).get("builds") or []:
+        code = int(b.get("versionCode") or 0)
+        if b.get("notes") and code not in history:
+            history[code] = {
+                "versionCode": code,
+                "versionName": b.get("versionName"),
+                "notes": b["notes"],
+                "date": (b.get("builtAt") or "")[:10] or None,
+            }
+    if notes:
+        history[entry["versionCode"]] = {
+            "versionCode": entry["versionCode"],
+            "versionName": entry["versionName"],
+            "notes": notes,
+            "date": dt.datetime.now(dt.timezone.utc).date().isoformat(),
+        }
+    return [history[code] for code in sorted(history, reverse=True)]
+
+
 def build_meta(project: str, info: dict, entry: dict, existing: dict | None, remote_files: set[str],
-               description: str | None, keep_old: bool = False) -> tuple[dict, list[str]]:
-    """既存の meta.json に新しいビルドを足す。Drive から消えたファイルの行は落とす。
+               description: str | None, keep_old: bool = False, notes: str | None = None) -> tuple[dict, list[str]]:
+    """既存の meta.json に新しいビルドを足す。Drive から消えたファイルの行は落とす(紹介文は history に残す)。
 
     keep_old でなければ、同じ variant の古い版も落とし、そのファイル名を 2 つめの戻り値で返す(呼び出し側が消す)。
     """
@@ -151,6 +180,7 @@ def build_meta(project: str, info: dict, entry: dict, existing: dict | None, rem
         "label": info["label"] or (existing or {}).get("label"),
         "description": description if description else (existing or {}).get("description") or "",
         "builds": builds,
+        "history": build_history(existing, entry, notes),
         "updatedAt": iso(),
     }, stale
 
@@ -177,6 +207,7 @@ def main() -> int:
     parser.add_argument("--apk", required=True, help="置く APK")
     parser.add_argument("--variant", default="release", choices=["release", "debug"])
     parser.add_argument("--description-file", help="meta.json の description にする文章(UTF-8)。省くと Drive の説明を残す")
+    parser.add_argument("--notes-file", help="この版で変わること(利用者向けの短い文、UTF-8)。meta.json の history に版ごとに残る")
     parser.add_argument("--icon", help="一覧に出すアイコンの PNG")
     parser.add_argument("--expect-cert", help="署名の証明書の SHA-256。APK の署名がこれと違えば置かない")
     parser.add_argument("--remote", default=os.environ.get("NOX_DRIVE_BUILDS", "gdrive:builds"),
@@ -193,6 +224,7 @@ def main() -> int:
     if not apk.is_file():
         fail(f"APK が無い(ビルドの出力先を確かめる): {apk}")
     description_file = existing_file(args.description_file, "説明文のファイル")
+    notes_file = existing_file(args.notes_file, "紹介文のファイル")
     icon = existing_file(args.icon, "アイコン")
 
     info = read_badging(apk)
@@ -242,7 +274,8 @@ def main() -> int:
     }
     # Windows で書いたファイルの BOM は落とす
     description = description_file.read_text(encoding="utf-8-sig").strip() if description_file else None
-    meta, stale = build_meta(project, info, entry, existing, remote_files | {dest_name}, description, args.keep_old)
+    notes = (notes_file.read_text(encoding="utf-8-sig").strip() or None) if notes_file else None
+    meta, stale = build_meta(project, info, entry, existing, remote_files | {dest_name}, description, args.keep_old, notes)
     meta_text = json.dumps(meta, ensure_ascii=False, indent=2) + "\n"
 
     if args.dry_run:

@@ -17,11 +17,16 @@
   .EXAMPLE
   .\publish-apk.ps1 -Project photo-viewer -Apk ..\..\photo-viewer\app\build\outputs\apk\release\app-release.apk
   .\publish-apk.ps1 -Project photo-viewer -Apk ...\app-debug.apk -Description "写真ビューア"
+  .\publish-apk.ps1 -Project photo-viewer -Apk ...\app-release.apk -Notes "写真を回して保存できるようにした"
+
+  -Notes は「この版で変わること」を利用者向けに 1〜2 文で。meta.json の history に版ごとに残り、
+  端末のアプリは、入っている版より新しい版の文を行と詳細に出す。古い APK を消しても文は残る。
 #>
 param(
     [Parameter(Mandatory)][string]$Project,
     [Parameter(Mandatory)][string]$Apk,
     [string]$Description = $null,
+    [string]$Notes = $null,
     [ValidateSet("", "debug", "release")][string]$Variant = "",
     [switch]$KeepOld
 )
@@ -64,4 +69,4 @@ Write-Output "copied: $destPath ($($info.packageName) v$($info.versionName) code
 
 if (-not $KeepOld) { Remove-OlderApks -ProjectDir $dest -Keep $destPath }
 
-Write-ProjectMeta -ProjectDir $dest -Description $Description
+Write-ProjectMeta -ProjectDir $dest -Description $Description -Notes $Notes -NotesFor $destName

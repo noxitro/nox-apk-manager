@@ -17,6 +17,9 @@ inputs:
   description-file:
     description: 一覧に出す説明文のファイル(任意)
     default: ""
+  notes-file:
+    description: この版で変わること(利用者向けの短い文)のファイル(任意)。meta.json の history に版ごとに残る
+    default: ""
   icon:
     description: 一覧に出すアイコンの PNG(任意)
     default: ""
@@ -65,6 +68,7 @@ runs:
         APK: ${{ inputs.apk }}
         VARIANT: ${{ inputs.variant }}
         DESCRIPTION_FILE: ${{ inputs.description-file }}
+        NOTES_FILE: ${{ inputs.notes-file }}
         ICON: ${{ inputs.icon }}
         EXPECT_CERT: ${{ inputs.signing-cert-sha256 }}
         DRIVE_FOLDER: ${{ inputs.drive-folder }}
@@ -79,6 +83,7 @@ runs:
         fi
         args=(--project "$PROJECT" --apk "$APK" --variant "$VARIANT" --remote "gdrive:$DRIVE_FOLDER")
         if [ -n "$DESCRIPTION_FILE" ]; then args+=(--description-file "$DESCRIPTION_FILE"); fi
+        if [ -n "$NOTES_FILE" ]; then args+=(--notes-file "$NOTES_FILE"); fi
         if [ -n "$ICON" ]; then args+=(--icon "$ICON"); fi
         if [ -n "$EXPECT_CERT" ]; then args+=(--expect-cert "$EXPECT_CERT"); fi
         if [ "$FORCE" = "true" ]; then args+=(--force); fi

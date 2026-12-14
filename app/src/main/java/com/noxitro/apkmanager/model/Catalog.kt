@@ -25,6 +25,11 @@ data class ProjectMeta(
     val label: String? = null,
     val description: String = "",
     val builds: List<BuildMeta> = emptyList(),
+    /**
+     * 版ごとの「この版で変わること」。APK と別に持つので、古い APK を消しても残る。
+     * 置くときに `publish-apk.ps1 -Notes`(CI は `notes-file`)で足す。新しい順とは限らない。
+     */
+    val history: List<ChangeNote> = emptyList(),
     val updatedAt: String? = null,
 )
 
@@ -37,7 +42,47 @@ data class BuildMeta(
     val size: Long = 0,
     val sha256: String? = null,
     val builtAt: String? = null,
+    /** `history` ができる前に、行へ手で足していた紹介文。`history` に同じ版があればそちらを使う。 */
+    val notes: String? = null,
 )
+
+/** 1 つの版の紹介文。利用者向けの短い文。 */
+@Serializable
+data class ChangeNote(
+    val versionCode: Long,
+    val versionName: String,
+    val notes: String,
+    val date: String? = null,
+)
+
+/**
+ * meta.json から紹介文を集め、新しい版から並べる。
+ * `history` を正とし、そこに無い版だけ各行の `notes` で補う。空の文は落とす。
+ */
+fun collectChanges(meta: ProjectMeta): List<ChangeNote> {
+    val byCode = LinkedHashMap<Long, ChangeNote>()
+    meta.history.filter { it.notes.isNotBlank() }.forEach { byCode.putIfAbsent(it.versionCode, it) }
+    meta.builds.forEach { b ->
+        val text = b.notes
+        if (!text.isNullOrBlank()) {
+            byCode.putIfAbsent(b.versionCode, ChangeNote(b.versionCode, b.versionName, text, b.builtAt?.take(10)))
+        }
+    }
+    return byCode.values.map { it.copy(notes = it.notes.trim()) }.sortedByDescending { it.versionCode }
+}
+
+/**
+ * 更新すると入る版の紹介文(入っている版より新しく、入れる版まで)。新しい順。
+ * 同じ文が続く版(直しだけの版に前の文を写したもの)は、一番新しい版の 1 つにまとめる。
+ * 更新が無い行では空。
+ */
+fun AppEntry.pendingChanges(): List<ChangeNote> {
+    val s = status as? AppStatus.UpdateAvailable ?: return emptyList()
+    val upper = s.latest.versionCode ?: Long.MAX_VALUE
+    return changes
+        .filter { it.versionCode > s.installed.versionCode && it.versionCode <= upper }
+        .distinctBy { it.notes }
+}
 
 /** Drive 上の 1 つの APK。meta.json 由来なら versionCode が入る。 */
 data class ApkBuild(
@@ -95,6 +140,8 @@ data class AppEntry(
      * 一括更新には混ぜず、行から明示的に実行させる。
      */
     val isSelf: Boolean = false,
+    /** 版ごとの紹介文。新しい順(`collectChanges`)。 */
+    val changes: List<ChangeNote> = emptyList(),
 ) {
     val isUpdateAvailable: Boolean get() = status is AppStatus.UpdateAvailable
     val isInstalled: Boolean get() = status !is AppStatus.NotInstalled && status !is AppStatus.Unknown

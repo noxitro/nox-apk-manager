@@ -132,8 +132,11 @@ function Remove-OlderApks([string]$ProjectDir, [string]$Keep = $null, [switch]$D
   .SYNOPSIS
   1 つの配布フォルダ(builds/<project>/)を走査して meta.json を書く。
   既存の meta.json の description と label(手で直した分)、各行の手で足したキー(notes など)は引き継ぐ。
+  history(版ごとの紹介文)は APK と別に持ち、APK が消えても落とさない。-Notes を渡すと、
+  -NotesFor(置いた APK のファイル名)の版の紹介文として足す(同じ版があれば置き換える)。
+  各行に手で書いてあった notes は、history に同じ版が無ければ history に移す。
 #>
-function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null) {
+function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null, [string]$Notes = $null, [string]$NotesFor = $null) {
     $project = Split-Path -Leaf $ProjectDir
     $metaPath = Join-Path $ProjectDir "meta.json"
     $existing = $null
@@ -182,6 +185,38 @@ function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null) {
     if (-not $Description) {
         $Description = if ($existing -and $existing.description) { $existing.description } else { "" }
     }
+
+    # 版ごとの紹介文。versionCode で 1 つにまとめ、新しい順に並べる
+    $history = [ordered]@{}
+    if ($existing -and $existing.history) {
+        foreach ($h in @($existing.history)) {
+            if ($h.notes -and -not $history.Contains([long]$h.versionCode)) { $history[[long]$h.versionCode] = $h }
+        }
+    }
+    $oldRows = if ($existing) { @($existing.builds) } else { @() }
+    foreach ($b in @($oldRows) + @($builds | ForEach-Object { [pscustomobject]$_ })) {
+        if ($b -and $b.notes -and -not $history.Contains([long]$b.versionCode)) {
+            $history[[long]$b.versionCode] = [ordered]@{
+                versionCode = [long]$b.versionCode
+                versionName = $b.versionName
+                notes       = $b.notes
+                # ConvertFrom-Json は ISO の日時を DateTime にして返す。文字列にすると地域の書式になるので、ここで形を決める
+                date        = if ($b.builtAt -is [datetime]) { $b.builtAt.ToString("yyyy-MM-dd") }
+                              elseif ($b.builtAt) { "$($b.builtAt)".Substring(0, 10) } else { $null }
+            }
+        }
+    }
+    if ($Notes) {
+        $target = $builds | Where-Object { $_.file -eq $NotesFor } | Select-Object -First 1
+        if (-not $target) { throw "-Notes を付ける APK が meta.json に無い: $NotesFor" }
+        $history[[long]$target.versionCode] = [ordered]@{
+            versionCode = [long]$target.versionCode
+            versionName = $target.versionName
+            notes       = $Notes.Trim()
+            date        = (Get-Date).ToString("yyyy-MM-dd")
+        }
+    }
+    $historyList = @($history.Values | Sort-Object @{ e = { [long]$_.versionCode }; Descending = $true })
     if ($existing -and $existing.label -and -not $label) { $label = $existing.label }
 
     $meta = [ordered]@{
@@ -191,6 +226,7 @@ function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null) {
         label       = $label
         description = $Description
         builds      = $builds
+        history     = $historyList
         updatedAt   = (Get-Date).ToString("o")
     }
     # BOM 無し UTF-8。アプリ側は kotlinx.serialization で読むので BOM があると落ちる。
