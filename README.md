@@ -58,7 +58,7 @@ APK には鍵も配布先の情報も入っていないので、鍵を入れる�
 ```powershell
 scripts\build.ps1
 .\gradlew.bat :app:assembleRelease
-scripts\publish-apk.ps1 -Project nox-apk-manager -Apk app\build\outputs\apk\release\app-release.apk
+scripts\publish-apk.ps1 -Project nox-apk-manager -Apk app\build\outputs\apk\release\app-release.apk -Notes "<この版で変わること>"
 Copy-Item app\build\outputs\apk\release\app-release.apk "$env:TEMP\nox-apk-manager-<版>-release.apk"
 gh release create v<版> --target main --title "<版>" "$env:TEMP\nox-apk-manager-<版>-release.apk"
 ```

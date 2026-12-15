@@ -130,8 +130,24 @@ function Remove-OlderApks([string]$ProjectDir, [string]$Keep = $null, [switch]$D
 
 <#
   .SYNOPSIS
+  配布フォルダの meta.json を読む。無いか空なら $null。
+  あるのに JSON として読めなければ止める。黙って作り直すと、APK から作り直せない history(版ごとの紹介文)と
+  説明が消えるため。APK を置いたり消したりする前に呼んで、置きかけで止まらないようにする。
+#>
+function Read-ProjectMeta([string]$ProjectDir) {
+    $metaPath = Join-Path $ProjectDir "meta.json"
+    if (-not (Test-Path -LiteralPath $metaPath)) { return $null }
+    $text = Get-Content -LiteralPath $metaPath -Raw -Encoding UTF8
+    if (-not $text -or -not $text.Trim()) { return $null }
+    try { return $text | ConvertFrom-Json }
+    catch { throw "meta.json が JSON として読めないので止める(作り直すと版ごとの紹介文と説明が消える)。手で直してから実行し直す: $metaPath`n$($_.Exception.Message)" }
+}
+
+<#
+  .SYNOPSIS
   1 つの配布フォルダ(builds/<project>/)を走査して meta.json を書く。
   既存の meta.json の description と label(手で直した分)、各行の手で足したキー(notes など)は引き継ぐ。
+  既存の meta.json が JSON として読めなければ、書かずに止める(Read-ProjectMeta)。
   history(版ごとの紹介文)は APK と別に持ち、APK が消えても落とさない。-Notes を渡すと、
   -NotesFor(置いた APK のファイル名)の版の紹介文として足す(同じ版があれば置き換える)。
   各行に手で書いてあった notes は、history に同じ版が無ければ history に移す。
@@ -139,10 +155,7 @@ function Remove-OlderApks([string]$ProjectDir, [string]$Keep = $null, [switch]$D
 function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null, [string]$Notes = $null, [string]$NotesFor = $null) {
     $project = Split-Path -Leaf $ProjectDir
     $metaPath = Join-Path $ProjectDir "meta.json"
-    $existing = $null
-    if (Test-Path $metaPath) {
-        try { $existing = Get-Content -Raw -Encoding UTF8 $metaPath | ConvertFrom-Json } catch { $existing = $null }
-    }
+    $existing = Read-ProjectMeta $ProjectDir
 
     $builds = @()
     $packageName = $null
@@ -202,17 +215,19 @@ function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null, [s
                 notes       = $b.notes
                 # ConvertFrom-Json は ISO の日時を DateTime にして返す。文字列にすると地域の書式になるので、ここで形を決める
                 date        = if ($b.builtAt -is [datetime]) { $b.builtAt.ToString("yyyy-MM-dd") }
-                              elseif ($b.builtAt) { "$($b.builtAt)".Substring(0, 10) } else { $null }
+                              elseif ("$($b.builtAt)".Length -ge 10) { "$($b.builtAt)".Substring(0, 10) } else { $null }
             }
         }
     }
-    if ($Notes) {
+    # 空白だけの -Notes は無いものとして扱う(同じ版の紹介文を空で上書きしない。CI の notes-file と同じ)
+    $noteText = if ($Notes) { $Notes.Trim() } else { "" }
+    if ($noteText) {
         $target = $builds | Where-Object { $_.file -eq $NotesFor } | Select-Object -First 1
         if (-not $target) { throw "-Notes を付ける APK が meta.json に無い: $NotesFor" }
         $history[[long]$target.versionCode] = [ordered]@{
             versionCode = [long]$target.versionCode
             versionName = $target.versionName
-            notes       = $Notes.Trim()
+            notes       = $noteText
             date        = (Get-Date).ToString("yyyy-MM-dd")
         }
     }

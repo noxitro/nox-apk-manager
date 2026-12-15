@@ -51,6 +51,6 @@
 | 版を書く場所 | `app/build.gradle.kts` |
 | 置く variant | release |
 | 検証 | `docs/TESTING.md` の「成功の判定」。単体テストの件数を見る。リリースビルドをエミュレータで起動して確かめる |
-| 置くコマンド | `pwsh scripts\publish-apk.ps1 -Project nox-apk-manager -Apk app\build\outputs\apk\release\app-release.apk` |
+| 置くコマンド | `pwsh scripts\publish-apk.ps1 -Project nox-apk-manager -Apk app\build\outputs\apk\release\app-release.apk -Notes "<この版で変わること>"` |
 
 手順は README の「このアプリ自身の配布(PC)」にある。そこにある GitHub Release の作成(`gh release create`)は公開の操作なので、利用者に確認してから行う。

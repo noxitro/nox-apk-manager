@@ -35,6 +35,7 @@ import com.noxitro.apkmanager.model.ApkBuild
 import com.noxitro.apkmanager.model.AppEntry
 import com.noxitro.apkmanager.model.AppStatus
 import com.noxitro.apkmanager.model.ChangeNote
+import com.noxitro.apkmanager.model.pastChanges
 import com.noxitro.apkmanager.model.pendingChanges
 import com.noxitro.apkmanager.ui.theme.TabularNumbers
 
@@ -181,20 +182,16 @@ fun AppDetailSheet(
 private const val HISTORY_PREVIEW = 5
 
 /**
- * 紹介文の 2 つの節。「この更新で変わること」は更新があるときだけ、入っている版より新しい分を全部。
- * 「これまでの更新」はそれ以外の版を新しい順に。紹介文が 1 つも無いアプリでは何も出さない。
+ * 紹介文の 2 つの節。「この更新で変わること」は更新があるときだけ、入っている版より新しく入れる版までを全部。
+ * 「これまでの更新」は入っている版(入っていなければ入れる版)までを新しい順に。範囲は model の
+ * `pendingChanges` / `pastChanges` が決める。紹介文が 1 つも無いアプリでは何も出さない。
  */
 @Composable
 private fun ChangeSections(entry: AppEntry) {
     if (entry.changes.isEmpty()) return
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val pending = entry.pendingChanges()
-    val pendingCodes = pending.map { it.versionCode }.toSet()
-    val pendingTexts = pending.map { it.notes }.toSet()
-    // 直しだけの版に前の文を写したものは、同じ文の新しい版 1 つにまとめる
-    val past = entry.changes
-        .filter { it.versionCode !in pendingCodes && it.notes !in pendingTexts }
-        .distinctBy { it.notes }
+    val past = entry.pastChanges()
     var expanded by rememberSaveable(entry.project) { mutableStateOf(false) }
 
     if (pending.isNotEmpty()) {

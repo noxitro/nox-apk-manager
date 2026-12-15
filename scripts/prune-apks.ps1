@@ -24,6 +24,8 @@ if (-not $Root) { $Root = if ($env:NOX_BUILDS_ROOT) { $env:NOX_BUILDS_ROOT } els
 if (-not (Test-Path $Root)) { throw "配布ルートが無い: $Root" }
 
 foreach ($dir in Get-ChildItem -Path $Root -Directory | Sort-Object Name) {
+    # meta.json が読めないフォルダがあれば、APK を消す前に止める(消してから止まると meta.json が消えた APK を指したまま残る)
+    $null = Read-ProjectMeta $dir.FullName
     Remove-OlderApks -ProjectDir $dir.FullName -DryRun:$DryRun
     if (-not $DryRun) { Write-ProjectMeta -ProjectDir $dir.FullName }
 }

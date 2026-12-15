@@ -53,6 +53,8 @@ $destName = "$Project-$($info.versionName)-$Variant.apk"
 $destPath = Join-Path $dest $destName
 
 # 置く前に確かめる(置いてから止まると、コピー済みで meta.json が古いままになる)
+# meta.json が読めなければここで止める(作り直すと版ごとの紹介文と説明が消える)
+$null = Read-ProjectMeta $dest
 $others = @(Get-FolderApks $dest | Where-Object { $_.Item.Name -ne $destName })
 $foreign = $others | Where-Object { $_.Package -ne $info.packageName } | Select-Object -First 1
 if ($foreign) {

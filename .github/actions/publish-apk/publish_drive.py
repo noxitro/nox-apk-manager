@@ -130,8 +130,12 @@ def build_history(existing: dict | None, entry: dict, notes: str | None) -> list
     """
     history: dict[int, dict] = {}
     for h in (existing or {}).get("history") or []:
-        if h.get("notes") and int(h.get("versionCode") or 0) not in history:
-            history[int(h["versionCode"])] = h
+        # 手で直した項目に versionCode が無い・数でないなら、版に結び付けられないので捨てる
+        code = h.get("versionCode") if isinstance(h, dict) else None
+        if isinstance(code, bool) or not isinstance(code, int):
+            continue
+        if h.get("notes") and code not in history:
+            history[code] = h
     for b in (existing or {}).get("builds") or []:
         code = int(b.get("versionCode") or 0)
         if b.get("notes") and code not in history:
@@ -240,11 +244,15 @@ def main() -> int:
 
     existing = None
     if "meta.json" in remote_files:
-        text = rclone("cat", f"{remote_dir}/meta.json").stdout
-        try:
-            existing = json.loads(text)
-        except json.JSONDecodeError:
-            print("::warning::Drive の meta.json が壊れているので作り直す")
+        # Windows で手直しした BOM は落とす。空のファイルは無いものとして扱う
+        text = rclone("cat", f"{remote_dir}/meta.json").stdout.lstrip("\ufeff")
+        if text.strip():
+            try:
+                existing = json.loads(text)
+            except json.JSONDecodeError as e:
+                # 作り直すと、APK から作り直せない history(版ごとの紹介文)と説明が消える。置く前に止める
+                fail(f"Drive の meta.json が JSON として読めないので置かない(作り直すと版ごとの紹介文と説明が消える)。"
+                     f"手で直してから置き直す: {remote_dir}/meta.json ({e})")
 
     if existing and existing.get("packageName") not in (None, info["packageName"]):
         fail(f"同じフォルダに別 package の APK は置けない: {existing.get('packageName')} / {info['packageName']}")

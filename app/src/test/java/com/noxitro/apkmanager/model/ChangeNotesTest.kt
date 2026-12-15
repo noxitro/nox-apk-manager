@@ -42,6 +42,76 @@ class ChangeNotesTest {
     }
 
     @Test
+    fun `history の書き損じは 1 件ずつ捨て、meta_json の残りは読める`() {
+        val meta = json.decodeFromString<ProjectMeta>(
+            """
+            {"schema":1,"project":"x","packageName":"p",
+             "builds":[
+               {"file":"x-1.0-release.apk","variant":"release","versionName":"1.0","versionCode":10,"notes":["配列の notes"]},
+               {"file":"x-0.9-release.apk","variant":"release","versionName":"0.9","versionCode":9,"notes":42}
+             ],
+             "history":[
+               {"versionCode":13,"notes":"版名の無い項目"},
+               {"versionCode":"abc","versionName":"1.2","notes":"数でない versionCode"},
+               {"versionName":"1.1","notes":"versionCode の無い項目"},
+               {"versionCode":11,"versionName":"1.1","notes":null},
+               "文字列だけの項目",
+               {"versionCode":"12","versionName":"1.2","notes":"文字列の versionCode"}
+             ]}
+            """
+        )
+        assertEquals("p", meta.packageName)
+        assertEquals(listOf(10L, 9L), meta.builds.map { it.versionCode })
+        val changes = collectChanges(meta)
+        assertEquals(listOf(13L, 12L), changes.map { it.versionCode })
+        assertEquals("code 13", changes[0].versionName)
+    }
+
+    @Test
+    fun `history が null や配列でなくても meta_json は読める`() {
+        for (history in listOf("null", "{}", "\"文\"")) {
+            val meta = json.decodeFromString<ProjectMeta>(
+                """{"schema":1,"project":"x","packageName":"p","builds":[],"history":$history}"""
+            )
+            assertEquals("p", meta.packageName)
+            assertTrue(collectChanges(meta).isEmpty())
+        }
+    }
+
+    @Test
+    fun `入れる版の versionCode が分からないときは、更新で入る分を出さない`() {
+        val latest = ApkBuild("id", "x-1.3-release.apk", Variant.RELEASE, "1.3", null, 1, null, null)
+        val entry = entry(
+            status = AppStatus.UpdateAvailable(InstalledInfo("p", "1.0", 10), latest),
+            changes = listOf(ChangeNote(14, "1.4", "別の variant の版"), ChangeNote(11, "1.1", "新しい機能")),
+        )
+        assertTrue(entry.pendingChanges().isEmpty())
+    }
+
+    @Test
+    fun `これまでの更新は入っている版までで、入れられない新しい版は出さない`() {
+        val latest = ApkBuild("id", "x-1.3-release.apk", Variant.RELEASE, "1.3", 13, 1, null, null)
+        val changes = listOf(
+            ChangeNote(14, "1.4", "まだ置いていない版"),
+            ChangeNote(13, "1.3", "直し"),
+            ChangeNote(12, "1.2", "前の版と同じ文"),
+            ChangeNote(11, "1.1", "前の版と同じ文"),
+            ChangeNote(10, "1.0", "入っている版"),
+            ChangeNote(9, "0.9", "古い版"),
+            ChangeNote(8, "0.8", "古い版"),
+        )
+        // 更新あり: 入っている版(10)まで。更新で入る分と同じ文、同じ文の続きはまとめる
+        val updatable = entry(AppStatus.UpdateAvailable(InstalledInfo("p", "1.0", 10), latest), changes)
+        assertEquals(listOf(10L, 9L), updatable.pastChanges().map { it.versionCode })
+        // 最新: 入っている版(13)まで。14 は出さない
+        val upToDate = entry(AppStatus.UpToDate(InstalledInfo("p", "1.3", 13)), changes)
+        assertEquals(listOf(13L, 12L, 10L, 9L), upToDate.pastChanges().map { it.versionCode })
+        // 未導入: 入れる版(13)まで
+        val notInstalled = entry(AppStatus.NotInstalled, changes).copy(selected = latest)
+        assertEquals(listOf(13L, 12L, 10L, 9L), notInstalled.pastChanges().map { it.versionCode })
+    }
+
+    @Test
     fun `更新で入るのは入っている版より新しく入れる版までで、同じ文はまとめる`() {
         val latest = ApkBuild("id", "x-1.3-release.apk", Variant.RELEASE, "1.3", 13, 1, null, null)
         val entry = entry(

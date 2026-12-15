@@ -90,14 +90,23 @@ fun AppRow(
                 // 更新があり紹介文があれば、説明の代わりに「入れると何が変わるか」を出す。全部は詳細のシートで読む
                 val pending = entry.pendingChanges()
                 if (pending.isNotEmpty()) {
-                    val more = if (pending.size > 1) "(ほか ${pending.size - 1} 件)" else ""
+                    // 件数は本文と別の行に出す。本文に続けると、長い文の省略記号の向こうに切れて見えなくなる
+                    val more = pending.size - 1
                     Text(
-                        text = pending.first().notes + more,
+                        text = pending.first().notes,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
+                        maxLines = if (more > 0) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (more > 0) {
+                        Text(
+                            text = "ほか $more 件の更新",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 } else if (entry.description.isNotBlank()) {
                     Text(
                         text = entry.description,

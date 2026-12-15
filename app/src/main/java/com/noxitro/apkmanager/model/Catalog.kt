@@ -2,6 +2,11 @@ package com.noxitro.apkmanager.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 /** ビルドの種別。ファイル名の末尾 `-debug.apk` / `-release.apk` に対応する。 */
 enum class Variant(val fileSuffix: String) {
@@ -28,8 +33,10 @@ data class ProjectMeta(
     /**
      * 版ごとの「この版で変わること」。APK と別に持つので、古い APK を消しても残る。
      * 置くときに `publish-apk.ps1 -Notes`(CI は `notes-file`)で足す。新しい順とは限らない。
+     * 手で直されることもあるので型を決めずに受け、`collectChanges` で 1 件ずつ読む
+     * (1 件の書き損じで meta.json ごと読めなくなり、行から package 名や版が消えるのを避ける)。
      */
-    val history: List<ChangeNote> = emptyList(),
+    val history: JsonElement? = null,
     val updatedAt: String? = null,
 )
 
@@ -42,12 +49,19 @@ data class BuildMeta(
     val size: Long = 0,
     val sha256: String? = null,
     val builtAt: String? = null,
-    /** `history` ができる前に、行へ手で足していた紹介文。`history` に同じ版があればそちらを使う。 */
-    val notes: String? = null,
-)
+    /**
+     * `history` ができる前に、行へ手で足していた紹介文。`history` に同じ版があればそちらを使う。
+     * 文字列以外が書いてあっても meta.json ごと落とさないよう、型を決めずに受ける。文字列は [notesText]。
+     */
+    val notes: JsonElement? = null,
+) {
+    val notesText: String? get() = notes.textOrNull()
+}
+
+/** JSON の文字列ならその中身。数値・null・配列などは null。 */
+private fun JsonElement?.textOrNull(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 /** 1 つの版の紹介文。利用者向けの短い文。 */
-@Serializable
 data class ChangeNote(
     val versionCode: Long,
     val versionName: String,
@@ -61,14 +75,25 @@ data class ChangeNote(
  */
 fun collectChanges(meta: ProjectMeta): List<ChangeNote> {
     val byCode = LinkedHashMap<Long, ChangeNote>()
-    meta.history.filter { it.notes.isNotBlank() }.forEach { byCode.putIfAbsent(it.versionCode, it) }
+    (meta.history as? JsonArray).orEmpty().forEach { item ->
+        readChangeNote(item)?.let { byCode.putIfAbsent(it.versionCode, it) }
+    }
     meta.builds.forEach { b ->
-        val text = b.notes
+        val text = b.notesText
         if (!text.isNullOrBlank()) {
             byCode.putIfAbsent(b.versionCode, ChangeNote(b.versionCode, b.versionName, text, b.builtAt?.take(10)))
         }
     }
     return byCode.values.map { it.copy(notes = it.notes.trim()) }.sortedByDescending { it.versionCode }
+}
+
+/** `history` の 1 件。versionCode か空でない文が無ければ捨てる。版名が無ければ code で代える。 */
+private fun readChangeNote(item: JsonElement): ChangeNote? {
+    val o = item as? JsonObject ?: return null
+    val code = (o["versionCode"] as? JsonPrimitive)?.longOrNull ?: return null
+    val text = o["notes"].textOrNull()?.takeIf { it.isNotBlank() } ?: return null
+    val name = o["versionName"].textOrNull()?.takeIf { it.isNotBlank() } ?: "code $code"
+    return ChangeNote(code, name, text, o["date"].textOrNull())
 }
 
 /**
@@ -78,9 +103,29 @@ fun collectChanges(meta: ProjectMeta): List<ChangeNote> {
  */
 fun AppEntry.pendingChanges(): List<ChangeNote> {
     val s = status as? AppStatus.UpdateAvailable ?: return emptyList()
-    val upper = s.latest.versionCode ?: Long.MAX_VALUE
+    // meta.json の行に無い APK は versionCode が分からず、どの版までが入るか決められないので出さない
+    val upper = s.latest.versionCode ?: return emptyList()
     return changes
         .filter { it.versionCode > s.installed.versionCode && it.versionCode <= upper }
+        .distinctBy { it.notes }
+}
+
+/**
+ * 「これまでの更新」: 入っている版まで(入っていなければ入れる版まで)の紹介文。新しい順。
+ * それより新しい版(別の variant にだけある版、APK を消した版)は、まだ入れられないので出さない。
+ * 更新で入る分と同じ文の版は除き、同じ文は一番新しい版の 1 つにまとめる。
+ * 上限が分からない(入っておらず、入れる版の versionCode も無い)ときは全部出す。
+ */
+fun AppEntry.pastChanges(): List<ChangeNote> {
+    val upper: Long? = when (val s = status) {
+        is AppStatus.UpdateAvailable -> s.installed.versionCode
+        is AppStatus.UpToDate -> s.installed.versionCode
+        is AppStatus.LocalNewer -> s.installed.versionCode
+        AppStatus.NotInstalled, AppStatus.Unknown -> selected?.versionCode
+    }
+    val pendingTexts = pendingChanges().mapTo(HashSet()) { it.notes }
+    return changes
+        .filter { (upper == null || it.versionCode <= upper) && it.notes !in pendingTexts }
         .distinctBy { it.notes }
 }
 

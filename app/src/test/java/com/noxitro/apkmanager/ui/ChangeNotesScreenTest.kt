@@ -1,5 +1,6 @@
 package com.noxitro.apkmanager.ui
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -52,18 +53,45 @@ class ChangeNotesScreenTest {
 
     @Test
     fun `入る版が複数なら行には最新の文とほかの件数を出す`() {
-        val entry = updatable("photo", label = "Photo").let {
+        showRow(fromVersion4(ChangeNote(6, "0.6.0", "写真を回せる"), ChangeNote(5, "0.5.0", "暗い画面")))
+
+        compose.onNodeWithText("写真を回せる").assertExists()
+        compose.onNodeWithText("ほか 1 件の更新").assertExists()
+    }
+
+    @Test
+    fun `紹介文が長くても、ほかの件数は本文と別に出て切れない`() {
+        val long = "更新のある行に、その版で変わることを出すようにした。詳細では、入っている版より新しい分と、これまでの更新を読める"
+        showRow(fromVersion4(ChangeNote(6, "0.6.0", long), ChangeNote(5, "0.5.0", "暗い画面")))
+
+        compose.onNodeWithText(long).assertExists()
+        compose.onNodeWithText("ほか 1 件の更新").assertIsDisplayed()
+    }
+
+    @Test
+    fun `詳細のシートには、入れる版より新しい版の紹介文を出さない`() {
+        // updatable() は 0.5.0(code 5)が入っていて 0.6.0(code 6)が取れる。code 7 は別の variant にだけある版
+        showSheet(withChanges(
+            ChangeNote(7, "0.7.0", "まだ入れられない版"),
+            ChangeNote(6, "0.6.0", "写真を回せる"),
+            ChangeNote(5, "0.5.0", "暗い画面"),
+        ))
+
+        compose.onNodeWithText("写真を回せる").performScrollTo().assertExists()
+        compose.onNodeWithText("暗い画面").performScrollTo().assertExists()
+        compose.onNodeWithText("まだ入れられない版").assertDoesNotExist()
+    }
+
+    // 0.4.0(code 4)が入っていて 0.6.0(code 6)が取れる行。入る版が 2 つある
+    private fun fromVersion4(vararg changes: ChangeNote): AppEntry =
+        updatable("photo", label = "Photo").let {
             it.copy(
                 status = com.noxitro.apkmanager.model.AppStatus.UpdateAvailable(
                     com.noxitro.apkmanager.model.InstalledInfo("com.noxitro.photo", "0.4.0", 4), it.selected!!,
                 ),
-                changes = listOf(ChangeNote(6, "0.6.0", "写真を回せる"), ChangeNote(5, "0.5.0", "暗い画面")),
+                changes = changes.toList(),
             )
         }
-        showRow(entry)
-
-        compose.onNodeWithText("写真を回せる(ほか 1 件)").assertExists()
-    }
 
     @Test
     fun `紹介文の無い行はこれまでどおり説明を出す`() {
