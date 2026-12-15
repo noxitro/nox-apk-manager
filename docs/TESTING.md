@@ -1,6 +1,6 @@
 # テスト方針と一覧 — nox-apk-manager
 
-対象コミット `e0e9e17` / 生成 2026-12-15
+対象コミット `6b8d9f4` / 生成 2026-12-16
 この文書は **テストコードから機械的に生成** している。手で数えた値は 1 つも無い。
 
 ## この文書の使い方
@@ -38,13 +38,13 @@ CI は `.github/scripts/check-test-results.py` で結果 XML の `tests=` を数
 起動スモークを別に持つのは、**計装テストが全部緑でも起動時に落ちる不具合が素通りする**
 ため。テストは自分が名指しした物しか守らない。
 
-## 単体テスト(54 件)
+## 単体テスト(60 件)
 
 | 領域 | 何を守るか | テストクラス | 件数 |
 |---|---|---|---|
-| `ui` | ホームの行と「更新あり」の板(Robolectric で JVM 上に描く)。失敗した行に次の一手(アンインストール / 再試行)が出ること、自分自身が「全て更新」に含まれないことが件数とボタンで分かること。接続方法の画面の「今の状態」。分からないもの(共有の可否など)を未と決めつけず、違う手順に誘導しないこと。更新のある行に説明の代わりに紹介文が出て、詳細では「この更新で変わること」と「これまでの更新」(5 件まで、残りは開く)に分かれること | `SetupStatusTest`<br>`UpdateBoardTest`<br>`ChangeNotesScreenTest`<br>`JobStateTest` | 22 |
+| `ui` | ホームの行と「更新あり」の板(Robolectric で JVM 上に描く)。失敗した行に次の一手(アンインストール / 再試行)が出ること、自分自身が「全て更新」に含まれないことが件数とボタンで分かること。接続方法の画面の「今の状態」。分からないもの(共有の可否など)を未と決めつけず、違う手順に誘導しないこと。更新のある行に説明の代わりに紹介文が出て(ほかの件数は本文と別の行で、長い文でも切れない)、詳細では「この更新で変わること」と「これまでの更新」(5 件まで、残りは開く)に分かれること | `ChangeNotesScreenTest`<br>`SetupStatusTest`<br>`UpdateBoardTest`<br>`JobStateTest` | 24 |
 | `auth` | Drive の認証と鍵の取り込み。サービスアカウントの JWT の署名と中身、送られた・選ばれた鍵の検査(文字コード、OAuth クライアント JSON との取り違え)と、弾いた理由が出ること | `PushedKeyTest`<br>`ServiceAccountAuthTest` | 15 |
-| `model` | 配布ファイル名の解釈と版の比較。`<名前>-<版>-<debug|release>.apk` の規約から外れた名前を弾き、versionCode があればそれを、無ければ版名を数値で比べる。版ごとの紹介文(meta.json の history と各行の notes)を集め、更新で入る分(入っている版より新しく入れる版まで、同じ文はまとめる)だけを選ぶ | `CatalogTest`<br>`ChangeNotesTest` | 10 |
+| `model` | 配布ファイル名の解釈と版の比較。`<名前>-<版>-<debug|release>.apk` の規約から外れた名前を弾き、versionCode があればそれを、無ければ版名を数値で比べる。版ごとの紹介文(meta.json の history と各行の notes)を集め、更新で入る分(入っている版より新しく入れる版まで、同じ文はまとめる)と、これまでの分(入っている版まで。まだ入れられない版は出さない)に分ける。書き損じの項目は 1 件ずつ捨て、meta.json の残りは読めること | `ChangeNotesTest`<br>`CatalogTest` | 14 |
 | `install` | インストールの結果の読み取り。OS が中止を返したとき、理由を捨てずに次の一手(確認画面で取り消した / セッションの破棄 / 端末の保護機能 など)が分かる文にし、知らない理由も OS の文のまま出すこと | `AbortReasonTest` | 5 |
 | `drive` | Drive のエラーの見分け。Drive API が無効な 403 を「builds/ が未共有」と取り違えないこと | `DriveExceptionTest` | 2 |
 
@@ -92,18 +92,18 @@ CI では起動スモークだけを走らせる。
 {
   "schema": 1,
   "repo": "nox-apk-manager",
-  "generatedAt": "2026-12-15",
-  "commit": "e0e9e17",
+  "generatedAt": "2026-12-16",
+  "commit": "6b8d9f4",
   "unit": {
-    "total": 54,
+    "total": 60,
     "classes": {
       "auth/PushedKeyTest": 8,
       "auth/ServiceAccountAuthTest": 7,
       "drive/DriveExceptionTest": 2,
       "install/AbortReasonTest": 5,
       "model/CatalogTest": 6,
-      "model/ChangeNotesTest": 4,
-      "ui/ChangeNotesScreenTest": 5,
+      "model/ChangeNotesTest": 8,
+      "ui/ChangeNotesScreenTest": 7,
       "ui/JobStateTest": 5,
       "ui/SetupStatusTest": 6,
       "ui/UpdateBoardTest": 6
