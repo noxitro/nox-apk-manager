@@ -169,7 +169,7 @@ jobs:
         with:
           name: instrumented-${{ matrix.device.id }}
           path: |
-            logcat-full.txt
+            build/launch-smoke/
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
           retention-days: 14

@@ -1,6 +1,6 @@
-<#
+﻿<#
   APK から package 名 / versionName / versionCode / ラベル を読む共通関数。
-  publish-apk.ps1 と regen-meta.ps1 から dot-source して使う。
+  publish-apk.ps1・regen-meta.ps1・prune-apks.ps1 から dot-source して使う。
 
   aapt2 は Android SDK の build-tools から一番新しいものを選ぶ。
 #>
@@ -58,8 +58,80 @@ function Get-VariantFromName([string]$FileName) {
 
 <#
   .SYNOPSIS
+  配布フォルダの規約どおりの名前の APK を、variant・versionCode・package 名つきで返す。
+  meta.json に同じ名前・同じサイズの行があればそれを使い、無ければ aapt2 で読む
+  (Drive がストリーミング設定だと、aapt2 で読むたびに APK を丸ごと取ってくるため)。
+#>
+function Get-FolderApks([string]$ProjectDir) {
+    $known = @{}
+    $metaPath = Join-Path $ProjectDir "meta.json"
+    if (Test-Path $metaPath) {
+        try {
+            $meta = Get-Content -Raw -Encoding UTF8 $metaPath | ConvertFrom-Json
+            foreach ($b in @($meta.builds)) {
+                if ($b.file -and $meta.packageName) { $known[$b.file] = @{ Size = $b.size; Code = [int]$b.versionCode; Package = $meta.packageName } }
+            }
+        } catch { $known = @{} }
+    }
+    foreach ($apk in Get-ChildItem -Path $ProjectDir -Filter *.apk -File) {
+        $variant = Get-VariantFromName $apk.Name
+        if (-not $variant) { continue }  # 規約外の名前は版が分からないので触らない
+        $k = $known[$apk.Name]
+        if ($k -and $k.Size -eq $apk.Length) {
+            $code = $k.Code; $package = $k.Package
+        } else {
+            $info = Read-ApkBadging $apk.FullName
+            $code = $info.versionCode; $package = $info.packageName
+        }
+        [pscustomobject]@{ Item = $apk; Variant = $variant; Code = $code; Package = $package }
+    }
+}
+
+<#
+  .SYNOPSIS
+  1 つの配布フォルダで、variant ごとに versionCode が最大の APK だけを残し、ほかを消す。
+  Drive の容量を節約するため、配布フォルダには最新ビルドだけを置く運用にしている。
+  Drive の同期フォルダ上で消したファイルは Drive のゴミ箱に入る(空にするまで容量は戻らない)。
+  -Keep は置いたばかりの APK のパス。versionCode が同じ APK があれば、これを残す。
+  これより大きい versionCode が同じ variant にあれば、その variant は何も消さずに警告する。
+  別 package の APK が混ざっていれば、何も消さずに止める。
+  -DryRun なら消さずに対象を表示するだけ。
+#>
+function Remove-OlderApks([string]$ProjectDir, [string]$Keep = $null, [switch]$DryRun) {
+    $apks = @(Get-FolderApks $ProjectDir)
+    $packages = @($apks | ForEach-Object Package | Sort-Object -Unique)
+    if ($packages.Count -gt 1) {
+        throw "同じフォルダに別 package の APK が混ざっているので、何も消さない: $ProjectDir ($($packages -join ' / '))"
+    }
+    $keepName = if ($Keep) { Split-Path -Leaf $Keep } else { $null }
+    $targets = @(foreach ($group in $apks | Group-Object Variant) {
+        $sorted = @($group.Group | Sort-Object @{ e = { $_.Code }; Descending = $true },
+            @{ e = { $_.Item.Name -eq $keepName }; Descending = $true },
+            @{ e = { $_.Item.LastWriteTime }; Descending = $true })
+        $kept = $group.Group | Where-Object { $_.Item.Name -eq $keepName }
+        if ($kept -and $sorted[0].Item.Name -ne $keepName) {
+            Write-Warning "置いた版($keepName, code $($kept.Code))より新しい版がある($($sorted[0].Item.Name), code $($sorted[0].Code))ので、$($group.Name) の古い版は消さない"
+            continue
+        }
+        $sorted | Select-Object -Skip 1 | ForEach-Object { $_.Item.FullName }
+    })
+    if ($DryRun) { $targets | ForEach-Object { Write-Output "would remove: $_" }; return }
+
+    # Drive Desktop はまとめて消すと一部を黙って復元する(2026-10-01 実測で 2 割ほど)。消えたか確かめて消し直す
+    $pending = $targets
+    for ($try = 1; $pending -and $try -le 5; $try++) {
+        $pending | ForEach-Object { Remove-Item -LiteralPath $_ -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 10
+        $pending = @($pending | Where-Object { Test-Path -LiteralPath $_ })
+    }
+    $targets | Where-Object { $pending -notcontains $_ } | ForEach-Object { Write-Output "removed: $_" }
+    if ($pending) { Write-Warning "消せなかった(Drive が復元し続ける): $($pending -join ', ')" }
+}
+
+<#
+  .SYNOPSIS
   1 つの配布フォルダ(builds/<project>/)を走査して meta.json を書く。
-  既存の meta.json の description と label(手で直した分)は引き継ぐ。
+  既存の meta.json の description と label(手で直した分)、各行の手で足したキー(notes など)は引き継ぐ。
 #>
 function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null) {
     $project = Split-Path -Leaf $ProjectDir
@@ -84,7 +156,7 @@ function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null) {
         }
         $packageName = $info.packageName
         if ($info.label) { $label = $info.label }
-        $builds += [ordered]@{
+        $build = [ordered]@{
             file        = $apk.Name
             variant     = $variant
             versionName = $info.versionName
@@ -93,6 +165,14 @@ function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null) {
             sha256      = Get-Sha256 $apk.FullName
             builtAt     = $apk.LastWriteTime.ToString("o")
         }
+        # 手で足したキー(notes など)は、同じファイル名の行から引き継ぐ
+        $old = if ($existing) { @($existing.builds) | Where-Object { $_.file -eq $apk.Name } | Select-Object -First 1 }
+        if ($old) {
+            foreach ($p in $old.PSObject.Properties) {
+                if (-not $build.Contains($p.Name)) { $build[$p.Name] = $p.Value }
+            }
+        }
+        $builds += $build
     }
     if (-not $builds) {
         Write-Warning "APK が無いので meta.json を書かない: $ProjectDir"

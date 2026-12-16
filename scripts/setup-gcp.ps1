@@ -1,4 +1,4 @@
-<#
+﻿<#
   .SYNOPSIS
   Google 側の初期設定(docs/SETUP.md のパート 1〜3)を gcloud で一度に行う。
 

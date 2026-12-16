@@ -10,7 +10,7 @@ captures/
 local.properties
 .kotlin/
 
-# 起動スモーク(.github/scripts/launch-smoke.sh)がカレントに書くログ
+# 端末のログ(起動スモークは build/launch-smoke/ に書く)
 /logcat-full.txt
 /crash.txt
 
@@ -22,3 +22,4 @@ local.properties
 /.impeccable/build/
 /.impeccable/review/
 /.impeccable/mocks/
+__pycache__/
