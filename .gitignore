@@ -10,6 +10,10 @@ captures/
 local.properties
 .kotlin/
 
+# 端末のログ(起動スモークは build/launch-smoke/ に書く)
+/logcat-full.txt
+/crash.txt
+
 # エミュレータ検証で撮ったスクリーンショットの置き場
 /build/shots/
 

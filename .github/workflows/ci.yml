@@ -145,6 +145,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: launch-smoke-api${{ matrix.api-level }}
-          path: logcat-full.txt
+          path: build/launch-smoke/
           retention-days: 14
           if-no-files-found: ignore
