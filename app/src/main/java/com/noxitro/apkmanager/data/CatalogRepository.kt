@@ -11,6 +11,7 @@ import com.noxitro.apkmanager.model.AppStatus
 import com.noxitro.apkmanager.model.InstalledInfo
 import com.noxitro.apkmanager.model.ProjectMeta
 import com.noxitro.apkmanager.model.Variant
+import com.noxitro.apkmanager.model.collectChanges
 import com.noxitro.apkmanager.model.compareBuilds
 import com.noxitro.apkmanager.model.compareVersionNames
 import com.noxitro.apkmanager.model.parseApkFileName
@@ -95,6 +96,7 @@ class CatalogRepository(
             hasMeta = meta != null,
             iconFileId = iconFile?.id,
             isSelf = packageName == context.packageName,
+            changes = meta?.let(::collectChanges).orEmpty(),
         )
     }
 

@@ -17,11 +17,16 @@
   .EXAMPLE
   .\publish-apk.ps1 -Project photo-viewer -Apk ..\..\photo-viewer\app\build\outputs\apk\release\app-release.apk
   .\publish-apk.ps1 -Project photo-viewer -Apk ...\app-debug.apk -Description "写真ビューア"
+  .\publish-apk.ps1 -Project photo-viewer -Apk ...\app-release.apk -Notes "写真を回して保存できるようにした"
+
+  -Notes は「この版で変わること」を利用者向けに 1〜2 文で。meta.json の history に版ごとに残り、
+  端末のアプリは、入っている版より新しい版の文を行と詳細に出す。古い APK を消しても文は残る。
 #>
 param(
     [Parameter(Mandatory)][string]$Project,
     [Parameter(Mandatory)][string]$Apk,
     [string]$Description = $null,
+    [string]$Notes = $null,
     [ValidateSet("", "debug", "release")][string]$Variant = "",
     [switch]$KeepOld
 )
@@ -48,6 +53,8 @@ $destName = "$Project-$($info.versionName)-$Variant.apk"
 $destPath = Join-Path $dest $destName
 
 # 置く前に確かめる(置いてから止まると、コピー済みで meta.json が古いままになる)
+# meta.json が読めなければここで止める(作り直すと版ごとの紹介文と説明が消える)
+$null = Read-ProjectMeta $dest
 $others = @(Get-FolderApks $dest | Where-Object { $_.Item.Name -ne $destName })
 $foreign = $others | Where-Object { $_.Package -ne $info.packageName } | Select-Object -First 1
 if ($foreign) {
@@ -64,4 +71,4 @@ Write-Output "copied: $destPath ($($info.packageName) v$($info.versionName) code
 
 if (-not $KeepOld) { Remove-OlderApks -ProjectDir $dest -Keep $destPath }
 
-Write-ProjectMeta -ProjectDir $dest -Description $Description
+Write-ProjectMeta -ProjectDir $dest -Description $Description -Notes $Notes -NotesFor $destName

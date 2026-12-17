@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.noxitro.apkmanager.model.AppEntry
 import com.noxitro.apkmanager.model.AppStatus
+import com.noxitro.apkmanager.model.pendingChanges
 import com.noxitro.apkmanager.ui.theme.TabularNumbers
 
 /**
@@ -86,7 +87,27 @@ fun AppRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (entry.description.isNotBlank()) {
+                // 更新があり紹介文があれば、説明の代わりに「入れると何が変わるか」を出す。全部は詳細のシートで読む
+                val pending = entry.pendingChanges()
+                if (pending.isNotEmpty()) {
+                    // 件数は本文と別の行に出す。本文に続けると、長い文の省略記号の向こうに切れて見えなくなる
+                    val more = pending.size - 1
+                    Text(
+                        text = pending.first().notes,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = if (more > 0) 1 else 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (more > 0) {
+                        Text(
+                            text = "ほか $more 件の更新",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                } else if (entry.description.isNotBlank()) {
                     Text(
                         text = entry.description,
                         style = MaterialTheme.typography.bodyMedium,

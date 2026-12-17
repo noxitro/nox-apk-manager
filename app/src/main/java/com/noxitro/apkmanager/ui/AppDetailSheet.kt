@@ -22,6 +22,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -30,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import com.noxitro.apkmanager.model.ApkBuild
 import com.noxitro.apkmanager.model.AppEntry
 import com.noxitro.apkmanager.model.AppStatus
+import com.noxitro.apkmanager.model.ChangeNote
+import com.noxitro.apkmanager.model.pastChanges
+import com.noxitro.apkmanager.model.pendingChanges
 import com.noxitro.apkmanager.ui.theme.TabularNumbers
 
 /**
@@ -117,6 +124,8 @@ fun AppDetailSheet(
                 }
             }
 
+            ChangeSections(entry)
+
             Spacer(Modifier.height(20.dp))
             HorizontalDivider()
             Spacer(Modifier.height(12.dp))
@@ -166,5 +175,58 @@ fun AppDetailSheet(
                 }
             }
         }
+    }
+}
+
+/** 最初に出す「これまでの更新」の数。残りは「さらに表示」で開く。 */
+private const val HISTORY_PREVIEW = 5
+
+/**
+ * 紹介文の 2 つの節。「この更新で変わること」は更新があるときだけ、入っている版より新しく入れる版までを全部。
+ * 「これまでの更新」は入っている版(入っていなければ入れる版)までを新しい順に。範囲は model の
+ * `pendingChanges` / `pastChanges` が決める。紹介文が 1 つも無いアプリでは何も出さない。
+ */
+@Composable
+private fun ChangeSections(entry: AppEntry) {
+    if (entry.changes.isEmpty()) return
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val pending = entry.pendingChanges()
+    val past = entry.pastChanges()
+    var expanded by rememberSaveable(entry.project) { mutableStateOf(false) }
+
+    if (pending.isNotEmpty()) {
+        Spacer(Modifier.height(20.dp))
+        Text("この更新で変わること", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        pending.forEach { ChangeItem(it, emphasized = true) }
+    }
+    if (past.isNotEmpty()) {
+        Spacer(Modifier.height(20.dp))
+        Text("これまでの更新", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(4.dp))
+        val shown = if (expanded) past else past.take(HISTORY_PREVIEW)
+        shown.forEach { ChangeItem(it, emphasized = false) }
+        if (past.size > HISTORY_PREVIEW) {
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "閉じる" else "さらに表示(${past.size - HISTORY_PREVIEW} 件)", color = muted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangeItem(change: ChangeNote, emphasized: Boolean) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(
+            listOfNotNull(change.versionName, change.date).joinToString(" · "),
+            style = MaterialTheme.typography.labelMedium.merge(TabularNumbers),
+            color = if (emphasized) MaterialTheme.colorScheme.primary else muted,
+        )
+        Text(
+            change.notes,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (emphasized) MaterialTheme.colorScheme.onSurface else muted,
+        )
     }
 }

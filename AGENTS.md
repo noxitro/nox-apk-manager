@@ -30,6 +30,7 @@
    - 置き場所は `<配布ルート>\<配布フォルダ>\<配布フォルダ>-<versionName>-<variant>.apk`。配布ルートは環境変数 `NOX_BUILDS_ROOT`(同期専用の Google アカウントのドライブ)。古い `G:\マイドライブ\` の下や、`builds\` の外には置かない。
    - 配布フォルダの名前(`-Project`)は、下の表の値をそのまま使う。リポジトリ名と違うことがある。打ち間違えると新しいフォルダができ、端末に別のアプリとして並ぶ。
    - variant は表のとおり。表に無い variant を足したり、置いている variant をやめたりしない。端末のアプリは既定で release を選び、無いときだけ debug を選ぶ。古い release が残ったまま debug だけ新しくしても、更新として出ない。
+   - **「この版で変わること」を添える。** `publish-apk.ps1` なら `-Notes "<文>"`、CI の共通ワークフローなら `notes-file`。端末のアプリが、更新の一覧と詳細に出す。利用者向けに 1〜2 文で、何ができるようになったか・何が直ったかを書く(コミットの本文や内部の名前をそのまま写さない)。直しだけの版も、何が直ったかを書く。
    - 同じフォルダの `meta.json` は置くコマンドが書く。`meta.json` が無いと、端末のアプリは package 名が分からず、入っている版と比べられない。版が `builds` に載っていないと、`versionCode` で比べられない。
    - ファイル名に日時などを足さない。決まった形でない名前の APK は、端末の一覧に出ない。
    - ビルドの出力先をドライブに向けない(ドライブの同期とビルドの書き込みがぶつかる)。
@@ -50,6 +51,6 @@
 | 版を書く場所 | `app/build.gradle.kts` |
 | 置く variant | release |
 | 検証 | `docs/TESTING.md` の「成功の判定」。単体テストの件数を見る。リリースビルドをエミュレータで起動して確かめる |
-| 置くコマンド | `pwsh scripts\publish-apk.ps1 -Project nox-apk-manager -Apk app\build\outputs\apk\release\app-release.apk` |
+| 置くコマンド | `pwsh scripts\publish-apk.ps1 -Project nox-apk-manager -Apk app\build\outputs\apk\release\app-release.apk -Notes "<この版で変わること>"` |
 
 手順は README の「このアプリ自身の配布(PC)」にある。そこにある GitHub Release の作成(`gh release create`)は公開の操作なので、利用者に確認してから行う。
