@@ -24,7 +24,14 @@ function Get-Aapt2 {
 #>
 function Read-ApkBadging([string]$ApkPath) {
     $aapt = Get-Aapt2
-    $lines = & $aapt dump badging $ApkPath 2>&1
+    # aapt2 は UTF-8 で書き出す。コンソールの文字コードが Shift_JIS などだと日本語のアプリ名を読み違えるので、読む間だけ合わせる
+    $previousEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
+        $lines = & $aapt dump badging $ApkPath 2>&1
+    } finally {
+        [Console]::OutputEncoding = $previousEncoding
+    }
     if ($LASTEXITCODE -ne 0) { throw "aapt2 dump badging に失敗: $ApkPath`n$lines" }
     $pkgLine = $lines | Where-Object { $_ -like "package:*" } | Select-Object -First 1
     if (-not $pkgLine) { throw "package 行が無い: $ApkPath" }
