@@ -155,6 +155,7 @@ class UpdateBoardTest {
 
         compose.onNodeWithText("すべて最新です").assertDoesNotExist()
         compose.onNodeWithText("更新はありません").assertExists()
+        compose.onNodeWithText("入っているアプリはまだありません").assertExists()
     }
 
     @Test

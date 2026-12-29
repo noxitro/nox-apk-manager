@@ -265,9 +265,9 @@ private fun LazyGridScope.updateBoard(
                             val newer = state.entries.count { it.status is AppStatus.LocalNewer }
                             Text(
                                 listOfNotNull(
-                                    "$same 本が Drive の最新版と一致".takeIf { same > 0 || newer == 0 },
+                                    "$same 本が Drive の最新版と一致".takeIf { same > 0 },
                                     "$newer 本は端末の方が新しい".takeIf { newer > 0 },
-                                ).joinToString(" · "),
+                                ).joinToString(" · ").ifEmpty { "入っているアプリはまだありません" },
                                 style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
