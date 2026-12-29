@@ -2,6 +2,7 @@ package com.noxitro.apkmanager.model
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -56,6 +57,16 @@ data class BuildMeta(
     val notes: JsonElement? = null,
 ) {
     val notesText: String? get() = notes.textOrNull()
+}
+
+private val metaJson = Json { ignoreUnknownKeys = true }
+
+/** meta.json の中身を読む。手で直して付いた BOM は落とす。JSON として読めなければ null。 */
+fun parseProjectMeta(text: String): ProjectMeta? = try {
+    metaJson.decodeFromString<ProjectMeta>(text.trimStart('\uFEFF'))
+} catch (e: IllegalArgumentException) {
+    // SerializationException もこの型
+    null
 }
 
 /** JSON の文字列ならその中身。数値・null・配列などは null。 */
@@ -180,6 +191,8 @@ data class AppEntry(
     val status: AppStatus,
     val hasMeta: Boolean,
     val iconFileId: String?,
+    /** icon.png の更新時刻。差し替えられたら取り直すために見る。 */
+    val iconModifiedTime: String? = null,
     /**
      * この行がマネージャ自身か。自己更新は OS がプロセスを落とすので、
      * 一括更新には混ぜず、行から明示的に実行させる。

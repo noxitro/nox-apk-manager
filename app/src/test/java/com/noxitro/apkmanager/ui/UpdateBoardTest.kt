@@ -9,6 +9,8 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.noxitro.apkmanager.model.AppEntry
+import com.noxitro.apkmanager.model.AppStatus
+import com.noxitro.apkmanager.model.InstalledInfo
 import com.noxitro.apkmanager.ui.theme.NoxApkManagerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -131,5 +133,34 @@ class UpdateBoardTest {
         compose.onNodeWithText("2 件", substring = true).assertExists()
         compose.onNodeWithText("個別に更新", substring = true).assertDoesNotExist()
         compose.onNodeWithText("全て更新").assertIsEnabled()
+    }
+
+    @Test
+    fun `端末の方が新しいアプリは、最新版と一致した数に入れない`() {
+        val base = updatable("photo")
+        val installed = InstalledInfo("com.noxitro.photo", "0.6.0", 6)
+        show(
+            listOf(
+                base.copy(status = AppStatus.UpToDate(installed)),
+                updatable("camera").let { it.copy(status = AppStatus.LocalNewer(installed.copy(versionCode = 7), it.selected!!)) },
+            ),
+        )
+
+        compose.onNodeWithText("1 本が Drive の最新版と一致 · 1 本は端末の方が新しい").assertExists()
+    }
+
+    @Test
+    fun `1 本も入っていなければ、すべて最新とは言わない`() {
+        show(listOf(updatable("photo").copy(status = AppStatus.NotInstalled)))
+
+        compose.onNodeWithText("すべて最新です").assertDoesNotExist()
+        compose.onNodeWithText("更新はありません").assertExists()
+    }
+
+    @Test
+    fun `builds にフォルダが無ければ、空白にせずそう書く`() {
+        show(emptyList())
+
+        compose.onNodeWithText("Drive の builds/ にフォルダがありません").assertExists()
     }
 }

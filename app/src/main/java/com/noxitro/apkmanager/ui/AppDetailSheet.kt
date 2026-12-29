@@ -50,6 +50,7 @@ fun AppDetailSheet(
     entry: AppEntry,
     icon: ImageBitmap?,
     job: JobState?,
+    batchRunning: Boolean,
     onDismiss: () -> Unit,
     onInstall: (ApkBuild) -> Unit,
     onOpenApp: () -> Unit,
@@ -58,6 +59,8 @@ fun AppDetailSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val busy = job?.isActive == true
+    // 一括更新の最中は、OS のダイアログが重なって取り違えるので押させない(一覧の行と同じ)
+    val canChange = !busy && !batchRunning
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
@@ -120,7 +123,7 @@ fun AppDetailSheet(
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = onOpenApp, enabled = !busy) { Text("開く") }
-                    OutlinedButton(onClick = onUninstall, enabled = !busy) { Text("アンインストール") }
+                    OutlinedButton(onClick = onUninstall, enabled = canChange) { Text("アンインストール") }
                 }
             }
 
@@ -168,9 +171,9 @@ fun AppDetailSheet(
                         )
                     }
                     if (isSelected && entry.status is AppStatus.UpdateAvailable) {
-                        Button(onClick = { onInstall(build) }, enabled = !busy) { Text("更新") }
+                        Button(onClick = { onInstall(build) }, enabled = canChange) { Text("更新") }
                     } else {
-                        TextButton(onClick = { onInstall(build) }, enabled = !busy) { Text("入れる") }
+                        TextButton(onClick = { onInstall(build) }, enabled = canChange) { Text("入れる") }
                     }
                 }
             }

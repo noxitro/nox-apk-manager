@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.noxitro.apkmanager.model.AppEntry
+import com.noxitro.apkmanager.model.AppStatus
 import com.noxitro.apkmanager.ui.theme.TabularNumbers
 
 /**
@@ -141,7 +142,10 @@ fun HomeScreen(
                     fullWidth(key = "loading") { LoadingBlock() }
                     return@LazyVerticalGrid
                 }
-                is SyncState.Ready -> Unit
+                is SyncState.Ready -> if (state.entries.isEmpty()) {
+                    fullWidth(key = "empty-catalog") { EmptyFilter(Filter.ALL) }
+                    return@LazyVerticalGrid
+                }
             }
 
             if (state.entries.isNotEmpty()) {
@@ -240,7 +244,11 @@ private fun LazyGridScope.updateBoard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (updates.isEmpty()) "すべて最新です" else "更新あり",
+                            text = when {
+                                updates.isNotEmpty() -> "更新あり"
+                                state.entries.any { it.status is AppStatus.UpToDate } -> "すべて最新です"
+                                else -> "更新はありません"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                         )
                         if (updates.isNotEmpty()) {
@@ -252,8 +260,14 @@ private fun LazyGridScope.updateBoard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         } else {
+                            // 手元で直接入れた新しい版は「一致」に数えない
+                            val same = state.entries.count { it.status is AppStatus.UpToDate }
+                            val newer = state.entries.count { it.status is AppStatus.LocalNewer }
                             Text(
-                                "${state.entries.count { it.isInstalled }} 本が Drive の最新版と一致",
+                                listOfNotNull(
+                                    "$same 本が Drive の最新版と一致".takeIf { same > 0 || newer == 0 },
+                                    "$newer 本は端末の方が新しい".takeIf { newer > 0 },
+                                ).joinToString(" · "),
                                 style = MaterialTheme.typography.bodyMedium.merge(TabularNumbers),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

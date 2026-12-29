@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import com.noxitro.apkmanager.drive.DriveApi
+import com.noxitro.apkmanager.drive.DriveException
 import com.noxitro.apkmanager.drive.DriveSource
 import com.noxitro.apkmanager.model.ApkBuild
 import com.noxitro.apkmanager.model.AppEntry
@@ -15,12 +16,13 @@ import com.noxitro.apkmanager.model.collectChanges
 import com.noxitro.apkmanager.model.compareBuilds
 import com.noxitro.apkmanager.model.compareVersionNames
 import com.noxitro.apkmanager.model.parseApkFileName
+import com.noxitro.apkmanager.model.parseProjectMeta
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
 
 /**
  * Drive の builds/ を読んで、端末のインストール状態と突き合わせた一覧を作る。
@@ -34,7 +36,6 @@ class CatalogRepository(
     private val drive: DriveSource,
     private val prefs: Prefs,
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
     private val pm: PackageManager get() = context.packageManager
 
     class BuildsFolderNotFound : Exception("マイドライブ直下に builds フォルダがありません")
@@ -55,7 +56,14 @@ class CatalogRepository(
         val metaFile = children.firstOrNull { it.name == META_FILE }
         val iconFile = children.firstOrNull { it.name == ICON_FILE }
         val meta: ProjectMeta? = metaFile?.let { f ->
-            runCatching { json.decodeFromString<ProjectMeta>(drive.downloadText(f.id)) }.getOrNull()
+            // 取得の失敗は握りつぶさない。「meta.json 無し」と見なすと、導入済みのアプリが状態不明になる。
+            // 404 だけは、一覧を取った後に置き直された(消えた)ものとして無い扱いにする。
+            val text = try {
+                drive.downloadText(f.id)
+            } catch (e: DriveException) {
+                if (e.code == 404) null else throw e
+            }
+            text?.let(::parseProjectMeta)
         }
         val metaByFile = meta?.builds?.associateBy { it.file }.orEmpty()
 
@@ -95,6 +103,7 @@ class CatalogRepository(
             status = statusFor(packageName, selected),
             hasMeta = meta != null,
             iconFileId = iconFile?.id,
+            iconModifiedTime = iconFile?.modifiedTime,
             isSelf = packageName == context.packageName,
             changes = meta?.let(::collectChanges).orEmpty(),
         )
@@ -187,9 +196,19 @@ class CatalogRepository(
     /** Drive 上の icon.png。 */
     suspend fun downloadIcon(entry: AppEntry): File? {
         val id = entry.iconFileId ?: return null
-        val dest = File(File(context.cacheDir, "icons"), "${entry.project}.png")
+        val dir = File(context.cacheDir, "icons")
+        // 差し替えられた icon.png を取り直せるよう、更新時刻を名前に入れる
+        val stamp = entry.iconModifiedTime.orEmpty().filter { it.isLetterOrDigit() }
+        val dest = File(dir, "${entry.project}@$stamp.png")
         if (dest.exists()) return dest
-        return runCatching { drive.downloadToFile(id, dest, null); dest }.getOrNull()
+        return try {
+            drive.downloadToFile(id, dest, null)
+            dir.listFiles { f -> f != dest && (f.name.startsWith("${entry.project}@") || f.name == "${entry.project}.png") }
+                ?.forEach { it.delete() }
+            dest
+        } catch (e: IOException) {
+            null
+        }
     }
 
     companion object {
