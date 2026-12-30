@@ -20,5 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
+apply(from = "gradle/codeql-build-cache.settings.gradle.kts")
+
 rootProject.name = "NoxApkManager"
 include(":app")
