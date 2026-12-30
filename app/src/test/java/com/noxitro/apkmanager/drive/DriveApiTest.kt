@@ -56,7 +56,9 @@ class DriveApiTest {
     @Test
     fun `混雑の失敗は待ってやり直す`() = runBlocking {
         respond(503)
-        respond(403, """{"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}""")
+        // 長い説明が先に 2 回来て、理由(reason)は 500 文字より後ろになる
+        val text = "User Rate Limit Exceeded. " + "Rate of requests for user exceed configured project quota. ".repeat(6)
+        respond(403, """{"error":{"code":403,"message":"$text","errors":[{"message":"$text","reason":"userRateLimitExceeded"}]}}""")
         respond(200, "中身")
 
         assertEquals("中身", api.downloadText("a"))

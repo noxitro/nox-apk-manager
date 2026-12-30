@@ -153,7 +153,7 @@ class DriveApi(
         while (true) {
             val resp = attempt(builder, forceRefresh)
             if (resp.isSuccessful) return resp
-            val error = DriveException(resp.code, resp.use { it.body?.string().orEmpty() }.take(500))
+            val error = DriveException(resp.code, resp.use { it.body?.string().orEmpty() })
             forceRefresh = false
             when {
                 error.isTransient && transientRetries < MAX_TRANSIENT_RETRIES -> {
@@ -175,13 +175,14 @@ class DriveApi(
     }
 }
 
-class DriveException(val code: Int, message: String) : IOException("Drive HTTP $code: $message") {
+/** [body] は応答の本文。画面に出す分だけ短くし、理由の見分けには全部を使う(理由は長い説明の後ろに来る)。 */
+class DriveException(val code: Int, private val body: String) : IOException("Drive HTTP $code: ${body.take(500)}") {
     val isAuthError: Boolean get() = code == 401 || code == 403
 
     /** 待てば通る見込みのある失敗。回数制限は 429 のほか 403 でも来る。 */
     val isTransient: Boolean
         get() = code == 429 || code in 500..599 ||
-            (code == 403 && message.orEmpty().contains("rateLimitExceeded", ignoreCase = true))
+            (code == 403 && body.contains("rateLimitExceeded", ignoreCase = true))
 
     /**
      * プロジェクトで Drive API が有効になっていない(403 accessNotConfigured / SERVICE_DISABLED)。
@@ -189,7 +190,7 @@ class DriveException(val code: Int, message: String) : IOException("Drive HTTP $
      * 共有していないときはサービスアカウントから builds が見えないだけで、403 にはならない。
      */
     val isApiDisabled: Boolean
-        get() = code == 403 && API_DISABLED_MARKERS.any { message.orEmpty().contains(it) }
+        get() = code == 403 && API_DISABLED_MARKERS.any { body.contains(it) }
 
     private companion object {
         val API_DISABLED_MARKERS = listOf("accessNotConfigured", "SERVICE_DISABLED", "has not been used in project")
