@@ -503,8 +503,8 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             // 確認画面を要求されたら「OS の確認待ち」に切り替える。
             // このセッションの分だけを見る(一括更新で他の行に取り違えないように)。
             val waitingMessage =
-                if (entry.isSelf) "OS の確認待ち。「インストール」を押すとこのアプリは終了します"
-                else "OS の確認待ち。ダイアログで「インストール」を押してください"
+                if (entry.isSelf) "OS の確認待ち。「更新」を押すとこのアプリは終了します"
+                else "OS の確認待ち。ダイアログで「更新」か「インストール」を押してください"
             val result = container.installer.install(
                 file,
                 inspection.packageName,

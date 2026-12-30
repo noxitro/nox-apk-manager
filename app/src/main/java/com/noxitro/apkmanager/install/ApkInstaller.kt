@@ -26,6 +26,17 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class ApkInstaller(private val context: Context) {
 
+    /**
+     * 更新で確認画面を省いてよいか(省けるのは Android 12 から)。
+     *
+     * Xiaomi の MIUI / HyperOS は、確認画面で許可されていないインストールを「Permission denied」で中止する
+     * (Xiaomi の許可リストにあるストアは除く)。Play プロテクトがスキャンするかを聞いた後に断るので、
+     * どれを選んでも失敗に見える。最初から確認画面を出せば通る。
+     */
+    @Volatile
+    private var canSkipConfirm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
+
     sealed interface Result {
         data class Success(val packageName: String?) : Result
         data class Failure(val status: Int, val message: String, val packageName: String?) : Result {
@@ -48,12 +59,15 @@ class ApkInstaller(private val context: Context) {
         data class Aborted(val message: String, val legacyStatus: Int? = null) : Result {
             /** 画面に出す文。 */
             val description: String get() = AbortReason.describe(message, legacyStatus)
+
+            /** 確認画面を省いたので端末が断った([canSkipConfirm])。確認画面を出せば通る。 */
+            val isSilentInstallRefused: Boolean get() = message.contains("Permission denied", ignoreCase = true)
         }
     }
 
     /**
-     * APK を入れて結果を返す。
-     * [onSession] にはセッション ID を渡す(呼び出し側が確認ダイアログを開き直すのに使う)。
+     * APK を入れて結果を返す。確認画面を省くのを端末に断られたら、確認画面を出してやり直す。
+     * [onSession] にはセッション ID を渡す(呼び出し側が確認ダイアログを開き直すのに使う)。やり直すと 2 回呼ぶ。
      * [onUserAction] は、このセッションで OS が確認画面を要求したときに呼ぶ。
      * 途中で中止されたらセッションも破棄する(残すと、中止した後の確認画面からでも入ってしまう)。
      */
@@ -62,6 +76,22 @@ class ApkInstaller(private val context: Context) {
         packageNameHint: String?,
         onSession: (Int) -> Unit = {},
         onUserAction: () -> Unit = {},
+    ): Result {
+        if (canSkipConfirm) {
+            val result = runSession(apk, packageNameHint, skipConfirm = true, onSession, onUserAction)
+            if (result !is Result.Aborted || !result.isSilentInstallRefused) return result
+            // 断る端末だと分かったので、次の更新からは最初から確認画面を出す
+            canSkipConfirm = false
+        }
+        return runSession(apk, packageNameHint, skipConfirm = false, onSession, onUserAction)
+    }
+
+    private suspend fun runSession(
+        apk: File,
+        packageNameHint: String?,
+        skipConfirm: Boolean,
+        onSession: (Int) -> Unit,
+        onUserAction: () -> Unit,
     ): Result = withContext(Dispatchers.IO) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -74,7 +104,10 @@ class ApkInstaller(private val context: Context) {
                 //   2. そのパッケージを入れたのがこのアプリ自身であること(installer of record)
                 // adb や別の経路で入れたアプリの初回は必ず確認画面が出る。
                 // 一度このアプリ経由で入れ直せば、以降の更新は無確認になる。
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                setRequireUserAction(
+                    if (skipConfirm) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+                    else PackageInstaller.SessionParams.USER_ACTION_REQUIRED,
+                )
             }
             if (Build.VERSION.SDK_INT >= 34) {
                 // Android 14 以降は更新の所有権も要る。取っておくと次回から無確認で更新できる。

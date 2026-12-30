@@ -26,6 +26,9 @@ object AbortReason {
             raw.contains("abandon", ignoreCase = true) ->
                 "インストールの途中で OS がセッションを破棄しました(アプリが閉じられた、メモリが足りない など)。" +
                     "もう一度「更新」を押してください"
+            raw.contains("Permission denied", ignoreCase = true) ->
+                "端末のメーカー独自の制限で止められました(Xiaomi の MIUI / HyperOS など)。" +
+                    "もう一度「更新」を押し、確認画面が出たら許可してください"
             raw.contains("owner", ignoreCase = true) ->
                 "このアプリの更新元が別のアプリになっています。端末の設定で、このアプリを入れた元を確かめてください"
             raw.contains("block", ignoreCase = true) || raw.contains("policy", ignoreCase = true) ->
