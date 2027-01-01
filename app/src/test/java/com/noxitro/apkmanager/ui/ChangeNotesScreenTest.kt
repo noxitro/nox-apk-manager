@@ -1,6 +1,7 @@
 package com.noxitro.apkmanager.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -34,10 +35,10 @@ class ChangeNotesScreenTest {
         }
     }
 
-    private fun showSheet(entry: AppEntry) = compose.setContent {
+    private fun showSheet(entry: AppEntry, batchRunning: Boolean = false) = compose.setContent {
         NoxApkManagerTheme {
             AppDetailSheet(
-                entry = entry, icon = null, job = null,
+                entry = entry, icon = null, job = null, batchRunning = batchRunning,
                 onDismiss = {}, onInstall = {}, onOpenApp = {}, onUninstall = {},
             )
         }
@@ -125,5 +126,13 @@ class ChangeNotesScreenTest {
         compose.onNodeWithText("変更 3").assertDoesNotExist()
         compose.onNodeWithText("さらに表示(3 件)").performScrollTo().performClick()
         compose.onNodeWithText("変更 1").performScrollTo().assertExists()
+    }
+
+    @Test
+    fun `一括更新の最中は、詳細からも入れられない`() {
+        showSheet(updatable("photo"), batchRunning = true)
+
+        compose.onNodeWithText("更新").assertIsNotEnabled()
+        compose.onNodeWithText("アンインストール").assertIsNotEnabled()
     }
 }

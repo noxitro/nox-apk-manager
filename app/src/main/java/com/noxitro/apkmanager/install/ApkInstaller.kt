@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -52,11 +54,14 @@ class ApkInstaller(private val context: Context) {
     /**
      * APK を入れて結果を返す。
      * [onSession] にはセッション ID を渡す(呼び出し側が確認ダイアログを開き直すのに使う)。
+     * [onUserAction] は、このセッションで OS が確認画面を要求したときに呼ぶ。
+     * 途中で中止されたらセッションも破棄する(残すと、中止した後の確認画面からでも入ってしまう)。
      */
     suspend fun install(
         apk: File,
         packageNameHint: String?,
         onSession: (Int) -> Unit = {},
+        onUserAction: () -> Unit = {},
     ): Result = withContext(Dispatchers.IO) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -79,7 +84,7 @@ class ApkInstaller(private val context: Context) {
         }
         val sessionId = installer.createSession(params)
         // commit より先に結果の受け口を用意する。ここが遅れると通知を取りこぼす。
-        val awaited = InstallEvents.register(sessionId)
+        val awaited = InstallEvents.register(sessionId, onUserAction)
         onSession(sessionId)
         try {
             installer.openSession(sessionId).use { session ->
@@ -92,6 +97,7 @@ class ApkInstaller(private val context: Context) {
                     .putExtra(InstallResultReceiver.EXTRA_SESSION_ID, sessionId)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                 val pending = PendingIntent.getBroadcast(context, sessionId, intent, flags)
+                ensureActive()
                 session.commit(pending.intentSender)
             }
         } catch (e: Throwable) {
@@ -101,6 +107,9 @@ class ApkInstaller(private val context: Context) {
         }
         try {
             awaited.await()
+        } catch (e: CancellationException) {
+            runCatching { installer.abandonSession(sessionId) }
+            throw e
         } finally {
             InstallEvents.forget(sessionId)
         }
@@ -121,9 +130,15 @@ object InstallEvents {
     private val waiters = ConcurrentHashMap<Int, CompletableDeferred<ApkInstaller.Result>>()
     private val pending = ConcurrentHashMap<Int, ApkInstaller.Result>()
     private val confirmIntents = ConcurrentHashMap<Int, Intent>()
+    private val userActionListeners = ConcurrentHashMap<Int, () -> Unit>()
 
-    /** commit の前に呼ぶ。返した Deferred が結果を受け取る。 */
-    fun register(sessionId: Int): CompletableDeferred<ApkInstaller.Result> {
+    /**
+     * commit の前に呼ぶ。返した Deferred が結果を受け取る。
+     * [onUserAction] はこのセッションの確認画面の要求だけを受ける。
+     * 2 つのアプリを並行して入れても、互いの受け口を上書きしないようセッションごとに持つ。
+     */
+    fun register(sessionId: Int, onUserAction: () -> Unit = {}): CompletableDeferred<ApkInstaller.Result> {
+        userActionListeners[sessionId] = onUserAction
         val deferred = CompletableDeferred<ApkInstaller.Result>()
         val already = pending.remove(sessionId)
         if (already != null) {
@@ -139,6 +154,7 @@ object InstallEvents {
         waiters.remove(sessionId)
         pending.remove(sessionId)
         confirmIntents.remove(sessionId)
+        userActionListeners.remove(sessionId)
     }
 
     fun emitResult(sessionId: Int, result: ApkInstaller.Result) {
@@ -155,6 +171,7 @@ object InstallEvents {
     fun emitUserAction(sessionId: Int, intent: Intent) {
         confirmIntents[sessionId] = intent
         onUserAction?.invoke(sessionId, intent)
+        userActionListeners[sessionId]?.invoke()
     }
 
     fun confirmIntentFor(sessionId: Int): Intent? = confirmIntents[sessionId]

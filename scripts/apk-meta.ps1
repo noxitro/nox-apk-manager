@@ -206,6 +206,11 @@ function Write-ProjectMeta([string]$ProjectDir, [string]$Description = $null, [s
         $Description = if ($existing -and $existing.description) { $existing.description } else { "" }
     }
 
+    # 説明は版をまたいで残るので、版の話を書くと更新のたびに古びて、一覧に別の版の番号が出続ける
+    if ($Description -match '(?<![\d.])\d+\.\d+(\.\d+)?\s*[::]') {
+        Write-Warning "説明に版の番号($($Matches[0]))がある。説明には何のアプリかを書き、この版で変わることは -Notes に書く: $Description"
+    }
+
     # 版ごとの紹介文。versionCode で 1 つにまとめ、新しい順に並べる
     $history = [ordered]@{}
     if ($existing -and $existing.history) {
