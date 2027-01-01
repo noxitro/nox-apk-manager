@@ -23,6 +23,14 @@ class AbortReasonTest {
         assertTrue(text, !text.contains("確認画面で取り消されました"))
     }
 
+    /** 利用者は取り消していないので、そう言わない。 */
+    @Test
+    fun `メーカー独自の制限で断られたときは取り消しと言わない`() {
+        val text = AbortReason.describe("INSTALL_FAILED_ABORTED: Permission denied", -115)
+        assertTrue(text, text.contains("メーカー独自の制限"))
+        assertTrue(text, !text.contains("確認画面で取り消されました"))
+    }
+
     @Test
     fun `保護機能に止められたときは設定を案内する`() {
         val text = AbortReason.describe("Install blocked by policy", -2)

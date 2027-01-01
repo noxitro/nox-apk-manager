@@ -1,6 +1,8 @@
 package com.noxitro.apkmanager.drive
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -19,6 +21,8 @@ import java.io.IOException
  */
 class DriveApi(
     private val client: OkHttpClient,
+    /** テストから差し替えるためだけの口。本番は既定値。 */
+    private val baseUrl: String = BASE,
     /** [forceRefresh] が true なら、キャッシュを捨てて取り直す。 */
     private val tokenProvider: suspend (forceRefresh: Boolean) -> String,
 ) : DriveSource {
@@ -40,6 +44,8 @@ class DriveApi(
     companion object {
         const val FOLDER_MIME = "application/vnd.google-apps.folder"
         private const val BASE = "https://www.googleapis.com/drive/v3/files"
+        private const val MAX_TRANSIENT_RETRIES = 2
+        private const val RETRY_DELAY_MILLIS = 500L
         private const val FIELDS = "nextPageToken,files(id,name,mimeType,size,modifiedTime,md5Checksum)"
     }
 
@@ -64,7 +70,7 @@ class DriveApi(
         val out = mutableListOf<DriveFile>()
         var pageToken: String? = null
         do {
-            val url = BASE.toHttpUrl().newBuilder()
+            val url = baseUrl.toHttpUrl().newBuilder()
                 .addQueryParameter("q", q)
                 .addQueryParameter("fields", FIELDS)
                 .addQueryParameter("pageSize", "200")
@@ -106,6 +112,8 @@ class DriveApi(
                         var done = 0L
                         var lastReported = -1f
                         while (true) {
+                            // 読み込みはブロックするので、中止はここで見ないと落とし終わるまで効かない
+                            ensureActive()
                             val n = input.read(buf)
                             if (n < 0) break
                             output.write(buf, 0, n)
@@ -130,24 +138,35 @@ class DriveApi(
     }
 
     private fun mediaRequest(fileId: String) =
-        Request.Builder().url("$BASE/$fileId?alt=media")
+        Request.Builder().url("$baseUrl/$fileId?alt=media")
 
     /**
      * 認証つきで叩く。401/403 のときだけトークンを取り直して 1 回やり直す
      * (アクセストークンは 1 時間で切れるので、長く開きっぱなしにしていると普通に起きる)。
+     * 混雑(429・5xx・回数制限の 403)は少し待ってやり直す。一覧はフォルダごとに並行して読むので、
+     * 1 つの一時的な失敗で全体を失敗にしないため。
      */
     private suspend fun execute(builder: Request.Builder): okhttp3.Response {
-        val first = attempt(builder, forceRefresh = false)
-        if (first.isSuccessful) return first
-        val msg = first.body?.string().orEmpty().take(500)
-        first.close()
-        if (first.code != 401 && first.code != 403) throw DriveException(first.code, msg)
-
-        val retry = attempt(builder, forceRefresh = true)
-        if (retry.isSuccessful) return retry
-        val retryMsg = retry.body?.string().orEmpty().take(500)
-        retry.close()
-        throw DriveException(retry.code, retryMsg)
+        var transientRetries = 0
+        var refreshed = false
+        var forceRefresh = false
+        while (true) {
+            val resp = attempt(builder, forceRefresh)
+            if (resp.isSuccessful) return resp
+            val error = DriveException(resp.code, resp.use { it.body?.string().orEmpty() })
+            forceRefresh = false
+            when {
+                error.isTransient && transientRetries < MAX_TRANSIENT_RETRIES -> {
+                    delay(RETRY_DELAY_MILLIS shl transientRetries)
+                    transientRetries++
+                }
+                error.isAuthError && !error.isTransient && !refreshed -> {
+                    refreshed = true
+                    forceRefresh = true
+                }
+                else -> throw error
+            }
+        }
     }
 
     private suspend fun attempt(builder: Request.Builder, forceRefresh: Boolean): okhttp3.Response {
@@ -156,8 +175,14 @@ class DriveApi(
     }
 }
 
-class DriveException(val code: Int, message: String) : IOException("Drive HTTP $code: $message") {
+/** [body] は応答の本文。画面に出す分だけ短くし、理由の見分けには全部を使う(理由は長い説明の後ろに来る)。 */
+class DriveException(val code: Int, private val body: String) : IOException("Drive HTTP $code: ${body.take(500)}") {
     val isAuthError: Boolean get() = code == 401 || code == 403
+
+    /** 待てば通る見込みのある失敗。回数制限は 429 のほか 403 でも来る。 */
+    val isTransient: Boolean
+        get() = code == 429 || code in 500..599 ||
+            (code == 403 && body.contains("rateLimitExceeded", ignoreCase = true))
 
     /**
      * プロジェクトで Drive API が有効になっていない(403 accessNotConfigured / SERVICE_DISABLED)。
@@ -165,7 +190,7 @@ class DriveException(val code: Int, message: String) : IOException("Drive HTTP $
      * 共有していないときはサービスアカウントから builds が見えないだけで、403 にはならない。
      */
     val isApiDisabled: Boolean
-        get() = code == 403 && API_DISABLED_MARKERS.any { message.orEmpty().contains(it) }
+        get() = code == 403 && API_DISABLED_MARKERS.any { body.contains(it) }
 
     private companion object {
         val API_DISABLED_MARKERS = listOf("accessNotConfigured", "SERVICE_DISABLED", "has not been used in project")

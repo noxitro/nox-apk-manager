@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -23,6 +25,17 @@ import java.util.concurrent.ConcurrentHashMap
  * 成功通知が登録より先に届き、取りこぼして永久に待つ。2026-09-06 に実機で発生。
  */
 class ApkInstaller(private val context: Context) {
+
+    /**
+     * 更新で確認画面を省いてよいか(省けるのは Android 12 から)。
+     *
+     * Xiaomi の MIUI / HyperOS は、確認画面で許可されていないインストールを「Permission denied」で中止する
+     * (Xiaomi の許可リストにあるストアは除く)。Play プロテクトがスキャンするかを聞いた後に断るので、
+     * どれを選んでも失敗に見える。最初から確認画面を出せば通る。
+     */
+    @Volatile
+    private var canSkipConfirm = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
 
     sealed interface Result {
         data class Success(val packageName: String?) : Result
@@ -46,17 +59,39 @@ class ApkInstaller(private val context: Context) {
         data class Aborted(val message: String, val legacyStatus: Int? = null) : Result {
             /** 画面に出す文。 */
             val description: String get() = AbortReason.describe(message, legacyStatus)
+
+            /** 確認画面を省いたので端末が断った([canSkipConfirm])。確認画面を出せば通る。 */
+            val isSilentInstallRefused: Boolean get() = message.contains("Permission denied", ignoreCase = true)
         }
     }
 
     /**
-     * APK を入れて結果を返す。
-     * [onSession] にはセッション ID を渡す(呼び出し側が確認ダイアログを開き直すのに使う)。
+     * APK を入れて結果を返す。確認画面を省くのを端末に断られたら、確認画面を出してやり直す。
+     * [onSession] にはセッション ID を渡す(呼び出し側が確認ダイアログを開き直すのに使う)。やり直すと 2 回呼ぶ。
+     * [onUserAction] は、このセッションで OS が確認画面を要求したときに呼ぶ。
+     * 途中で中止されたらセッションも破棄する(残すと、中止した後の確認画面からでも入ってしまう)。
      */
     suspend fun install(
         apk: File,
         packageNameHint: String?,
         onSession: (Int) -> Unit = {},
+        onUserAction: () -> Unit = {},
+    ): Result {
+        if (canSkipConfirm) {
+            val result = runSession(apk, packageNameHint, skipConfirm = true, onSession, onUserAction)
+            if (result !is Result.Aborted || !result.isSilentInstallRefused) return result
+            // 断る端末だと分かったので、次の更新からは最初から確認画面を出す
+            canSkipConfirm = false
+        }
+        return runSession(apk, packageNameHint, skipConfirm = false, onSession, onUserAction)
+    }
+
+    private suspend fun runSession(
+        apk: File,
+        packageNameHint: String?,
+        skipConfirm: Boolean,
+        onSession: (Int) -> Unit,
+        onUserAction: () -> Unit,
     ): Result = withContext(Dispatchers.IO) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -69,7 +104,10 @@ class ApkInstaller(private val context: Context) {
                 //   2. そのパッケージを入れたのがこのアプリ自身であること(installer of record)
                 // adb や別の経路で入れたアプリの初回は必ず確認画面が出る。
                 // 一度このアプリ経由で入れ直せば、以降の更新は無確認になる。
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                setRequireUserAction(
+                    if (skipConfirm) PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+                    else PackageInstaller.SessionParams.USER_ACTION_REQUIRED,
+                )
             }
             if (Build.VERSION.SDK_INT >= 34) {
                 // Android 14 以降は更新の所有権も要る。取っておくと次回から無確認で更新できる。
@@ -79,7 +117,7 @@ class ApkInstaller(private val context: Context) {
         }
         val sessionId = installer.createSession(params)
         // commit より先に結果の受け口を用意する。ここが遅れると通知を取りこぼす。
-        val awaited = InstallEvents.register(sessionId)
+        val awaited = InstallEvents.register(sessionId, onUserAction)
         onSession(sessionId)
         try {
             installer.openSession(sessionId).use { session ->
@@ -92,6 +130,7 @@ class ApkInstaller(private val context: Context) {
                     .putExtra(InstallResultReceiver.EXTRA_SESSION_ID, sessionId)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
                 val pending = PendingIntent.getBroadcast(context, sessionId, intent, flags)
+                ensureActive()
                 session.commit(pending.intentSender)
             }
         } catch (e: Throwable) {
@@ -101,6 +140,9 @@ class ApkInstaller(private val context: Context) {
         }
         try {
             awaited.await()
+        } catch (e: CancellationException) {
+            runCatching { installer.abandonSession(sessionId) }
+            throw e
         } finally {
             InstallEvents.forget(sessionId)
         }
@@ -121,9 +163,15 @@ object InstallEvents {
     private val waiters = ConcurrentHashMap<Int, CompletableDeferred<ApkInstaller.Result>>()
     private val pending = ConcurrentHashMap<Int, ApkInstaller.Result>()
     private val confirmIntents = ConcurrentHashMap<Int, Intent>()
+    private val userActionListeners = ConcurrentHashMap<Int, () -> Unit>()
 
-    /** commit の前に呼ぶ。返した Deferred が結果を受け取る。 */
-    fun register(sessionId: Int): CompletableDeferred<ApkInstaller.Result> {
+    /**
+     * commit の前に呼ぶ。返した Deferred が結果を受け取る。
+     * [onUserAction] はこのセッションの確認画面の要求だけを受ける。
+     * 2 つのアプリを並行して入れても、互いの受け口を上書きしないようセッションごとに持つ。
+     */
+    fun register(sessionId: Int, onUserAction: () -> Unit = {}): CompletableDeferred<ApkInstaller.Result> {
+        userActionListeners[sessionId] = onUserAction
         val deferred = CompletableDeferred<ApkInstaller.Result>()
         val already = pending.remove(sessionId)
         if (already != null) {
@@ -139,6 +187,7 @@ object InstallEvents {
         waiters.remove(sessionId)
         pending.remove(sessionId)
         confirmIntents.remove(sessionId)
+        userActionListeners.remove(sessionId)
     }
 
     fun emitResult(sessionId: Int, result: ApkInstaller.Result) {
@@ -155,6 +204,7 @@ object InstallEvents {
     fun emitUserAction(sessionId: Int, intent: Intent) {
         confirmIntents[sessionId] = intent
         onUserAction?.invoke(sessionId, intent)
+        userActionListeners[sessionId]?.invoke()
     }
 
     fun confirmIntentFor(sessionId: Int): Intent? = confirmIntents[sessionId]

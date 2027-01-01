@@ -284,6 +284,9 @@ def main() -> int:
     description = description_file.read_text(encoding="utf-8-sig").strip() if description_file else None
     notes = (notes_file.read_text(encoding="utf-8-sig").strip() or None) if notes_file else None
     meta, stale = build_meta(project, info, entry, existing, remote_files | {dest_name}, description, args.keep_old, notes)
+    # 説明は版をまたいで残るので、版の話を書くと更新のたびに古びて、一覧に別の版の番号が出続ける
+    if re.search(r"(?<![\d.])\d+\.\d+(\.\d+)?\s*[::]", meta["description"]):
+        print(f"::warning::説明に版の番号がある。何のアプリかを書き、この版で変わることは notes-file に書く: {meta['description']}")
     meta_text = json.dumps(meta, ensure_ascii=False, indent=2) + "\n"
 
     if args.dry_run:

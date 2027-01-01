@@ -77,8 +77,9 @@ class MainActivity : ComponentActivity() {
                     viewModel.events.collect { event ->
                         when (event) {
                             is HomeEvent.StartActivity -> runCatching { startActivity(event.intent) }
-                                .onFailure { snackbar.showSnackbar("開けませんでした: ${it.message}") }
-                            is HomeEvent.Snack -> snackbar.showSnackbar(event.message)
+                                .onFailure { scope.launch { snackbar.showSnackbar("開けませんでした: ${it.message}") } }
+                            // 消えるまで待つ関数なので別に流す。ここで待つと、続く OS の確認画面が数秒遅れる
+                            is HomeEvent.Snack -> scope.launch { snackbar.showSnackbar(event.message) }
                         }
                     }
                 }
@@ -162,6 +163,7 @@ class MainActivity : ComponentActivity() {
                         entry = entry,
                         icon = state.icons[entry.project],
                         job = state.jobs[entry.project],
+                        batchRunning = state.batchRunning,
                         onDismiss = viewModel::closeDetail,
                         onInstall = { build -> viewModel.install(entry, build) },
                         onOpenApp = { viewModel.openApp(entry) },

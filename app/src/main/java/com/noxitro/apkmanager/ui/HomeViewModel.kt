@@ -20,6 +20,7 @@ import com.noxitro.apkmanager.model.ApkBuild
 import com.noxitro.apkmanager.model.AppEntry
 import com.noxitro.apkmanager.model.AppStatus
 import com.noxitro.apkmanager.model.Variant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -119,29 +120,47 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
     val events: SharedFlow<HomeEvent> = _events.asSharedFlow()
 
     private var batchJob: Job? = null
+    private var syncJob: Job? = null
+    private val userActionHandler: (Int, Intent) -> Unit =
+        { _, intent -> _events.tryEmit(HomeEvent.StartActivity(intent)) }
 
     init {
-        viewModelScope.launch {
-            _state.update { it.copy(preferredVariant = container.prefs.preferredVariant.first()) }
-        }
         // PackageInstaller が OS の確認画面を要求したら Activity に開いてもらう。
         // 直接のコールバックにしてあるのは、Flow の購読が間に合わずに取りこぼすのを避けるため。
-        InstallEvents.onUserAction = { _, intent -> _events.tryEmit(HomeEvent.StartActivity(intent)) }
+        InstallEvents.onUserAction = userActionHandler
         refresh()
+    }
+
+    override fun onCleared() {
+        if (InstallEvents.onUserAction === userActionHandler) InstallEvents.onUserAction = null
     }
 
     // ---- 同期 ---------------------------------------------------------------
 
     fun refresh() {
-        viewModelScope.launch {
+        // 読み直しが重なったら後から頼まれた方だけを残す(先の結果が後から届いて上書きしないように)
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             _state.update { it.copy(sync = SyncState.Loading) }
             try {
                 // adb push された鍵があれば先に取り込む(初回だけ動く)
                 container.importPushedKeyIfAny()
                 _state.update { it.copy(serviceAccountEmail = container.auth.clientEmail()) }
-                val entries = repo.loadCatalog(_state.value.preferredVariant)
-                _state.update { it.copy(sync = SyncState.Ready(nowLabel()), entries = entries) }
-                loadIcons(entries)
+                val preferred = container.prefs.preferredVariant.first()
+                _state.update { it.copy(preferredVariant = preferred) }
+                val loaded = repo.loadCatalog(preferred)
+                _state.update { s ->
+                    // 読んでいる間に設定や端末の状態が変わっていることがあるので、今の値で引き直す
+                    val entries = loaded.map { repo.reselect(it, s.preferredVariant) }
+                    s.copy(
+                        sync = SyncState.Ready(nowLabel()),
+                        entries = entries,
+                        detail = s.detail?.let { d -> entries.firstOrNull { it.project == d.project } },
+                    )
+                }
+                loadIcons(loaded)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ServiceAccountAuth.MissingKey) {
                 val message = missingKeyMessage(e.message.orEmpty(), container.lastKeyImport)
                 _state.update { it.copy(sync = SyncState.Error(message, needsKey = true)) }
@@ -327,16 +346,21 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { s ->
             val entries = s.entries.map { repo.refreshInstalledState(it) }
             // アンインストールが要る失敗は、アンインストールが済んだら役目を終えるので畳む。
-            // 行は「導入」に戻るので、そこから入れ直せる。
+            // 行は「導入」に戻るので、そこから入れ直せる。「入れました」も、消した後は合わないので畳む。
             val jobs = s.jobs.filterValues { job ->
-                !(job.needsUninstall && job.targetPackage != null && repo.installedInfo(job.targetPackage) == null)
+                !((job.needsUninstall || job.stage == JobState.Stage.DONE) && job.targetPackage != null && repo.installedInfo(job.targetPackage) == null)
             }.mapValues { (_, job) ->
                 if (!job.isActive || job.targetPackage == null) return@mapValues job
                 val installed = repo.installedInfo(job.targetPackage) ?: return@mapValues job
                 val done = job.targetVersionCode?.let { installed.versionCode >= it }
                     ?: (installed.versionName == job.targetVersionName)
                 if (done) {
-                    JobState(JobState.Stage.DONE, 1f, "${job.targetVersionName ?: ""} を入れました".trim())
+                    JobState(
+                        JobState.Stage.DONE,
+                        1f,
+                        "${job.targetVersionName ?: ""} を入れました".trim(),
+                        targetPackage = job.targetPackage,
+                    )
                 } else {
                     job
                 }
@@ -478,41 +502,25 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
             stage(JobState.Stage.INSTALLING, -1f, installingMessage)
             // 確認画面を要求されたら「OS の確認待ち」に切り替える。
             // このセッションの分だけを見る(一括更新で他の行に取り違えないように)。
-            var mySession = -1
-            val previous = InstallEvents.onUserAction
-            InstallEvents.onUserAction = { sessionId, intent ->
-                previous?.invoke(sessionId, intent)
-                if (sessionId == mySession) {
-                    stage(
-                        JobState.Stage.WAITING_USER,
-                        -1f,
-                        if (entry.isSelf) {
-                            "OS の確認待ち。「インストール」を押すとこのアプリは終了します"
-                        } else {
-                            "OS の確認待ち。ダイアログで「インストール」を押してください"
-                        },
-                    )
-                }
-            }
-            val result = try {
-                container.installer.install(file, inspection.packageName) { sessionId ->
-                    mySession = sessionId
-                    stage(JobState.Stage.INSTALLING, -1f, "インストール中…", sessionId = sessionId)
-                }
-            } finally {
-                InstallEvents.onUserAction = previous
-            }
+            val waitingMessage =
+                if (entry.isSelf) "OS の確認待ち。「更新」を押すとこのアプリは終了します"
+                else "OS の確認待ち。ダイアログで「更新」か「インストール」を押してください"
+            val result = container.installer.install(
+                file,
+                inspection.packageName,
+                onSession = { stage(JobState.Stage.INSTALLING, -1f, installingMessage, sessionId = it) },
+                onUserAction = { stage(JobState.Stage.WAITING_USER, -1f, waitingMessage) },
+            )
 
             when (result) {
                 is ApkInstaller.Result.Success -> {
-                    setJob(JobState(JobState.Stage.DONE, 1f, "${build.versionName} を入れました"))
+                    setJob(JobState(JobState.Stage.DONE, 1f, "${build.versionName} を入れました", targetPackage = inspection.packageName))
                     _state.update { s ->
                         s.copy(
                             entries = s.entries.map { if (it.project == project) repo.refreshInstalledState(it, inspection.packageName) else it },
                             detail = s.detail?.takeIf { it.project == project }?.let { repo.refreshInstalledState(it, inspection.packageName) } ?: s.detail,
                         )
                     }
-                    file.delete()
                 }
                 // 理由ごと出す。「キャンセルされました」だけでは、押した覚えが無いときに直しようが無い。
                 is ApkInstaller.Result.Aborted ->
@@ -529,11 +537,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                     fail(reason, needsUninstall)
                 }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             fail("中断しました")
             throw e
         } catch (e: Exception) {
             fail("失敗: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            // 失敗や中止でも残さない。入れ直すときは落とし直すので、置いておいても容量を食うだけ
+            repo.apkCacheFile(build).delete()
         }
     }
 
